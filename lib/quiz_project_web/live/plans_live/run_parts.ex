@@ -195,20 +195,31 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
   end
 
   attr :status, :atom, required: true
+  attr :id, :string, default: "run-status"
 
   def status_chip(assigns) do
     ~H"""
     <span
-      id="run-status"
+      id={@id}
       class={[
         "rounded-full px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em]",
-        if(@status == :running, do: "bg-success/15 text-success", else: "bg-warning/15 text-warning")
+        chip_class(@status)
       ]}
     >
-      {if @status == :running, do: "Rodando", else: "Pausado"}
+      {chip_label(@status)}
     </span>
     """
   end
+
+  defp chip_class(:running), do: "bg-success/15 text-success"
+  defp chip_class(:finished), do: "bg-success/15 text-success"
+  defp chip_class(:idle), do: "bg-base-200 opacity-80"
+  defp chip_class(_paused), do: "bg-warning/15 text-warning"
+
+  defp chip_label(:running), do: "Rodando"
+  defp chip_label(:finished), do: "Finalizado"
+  defp chip_label(:idle), do: "Pronto"
+  defp chip_label(_paused), do: "Pausado"
 
   attr :status, :atom, required: true
   attr :class, :string, default: "size-[5.25rem]"
@@ -238,9 +249,37 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
 
   defp ring(assigns) do
     ~H"""
+    <.ring_face
+      percent={percent(@loc.step_remaining, @loc.step.duration_ms)}
+      time={step_clock(@loc.step_remaining)}
+      caption={"de #{Duration.clock(@loc.step.duration_ms)}"}
+    />
+    """
+  end
+
+  attr :percent, :float, required: true, doc: "quanto do anel fica preenchido, de 0 a 100"
+  attr :time, :string, required: true
+  attr :caption, :string, default: nil
+  attr :dotted?, :boolean, default: false, doc: "sem limite: trilha pontilhada e nenhum arco"
+
+  @doc """
+  Anel com o tempo no centro, na cor do `--c` do ancestral (ver `vars/1`). Os
+  `data-role` (`ring`, `step-time`) são os que os hooks `.PlanRun` e `.ClockRun`
+  atualizam a cada tick.
+  """
+  def ring_face(assigns) do
+    ~H"""
     <div class="relative size-[17rem] sm:size-[21rem]">
       <svg viewBox="0 0 340 340" class="size-full -rotate-90" aria-hidden="true">
-        <circle cx="170" cy="170" r="154" fill="none" stroke-width="12" class="stroke-base-300" />
+        <circle
+          cx="170"
+          cy="170"
+          r="154"
+          fill="none"
+          stroke-width="12"
+          stroke-dasharray={if(@dotted?, do: "2 6")}
+          class="stroke-base-300"
+        />
         <circle
           data-role="ring"
           cx="170"
@@ -250,7 +289,7 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
           stroke-width="12"
           stroke-linecap="round"
           pathLength="100"
-          stroke-dasharray={"#{percent(@loc.step_remaining, @loc.step.duration_ms)} 100"}
+          stroke-dasharray={"#{if(@dotted?, do: 0, else: @percent)} 100"}
           class="stroke-(color:--c) dark:stroke-(color:--c-dark)"
         />
       </svg>
@@ -260,9 +299,9 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
           data-role="step-time"
           class="font-mono text-6xl font-semibold leading-none tracking-tighter tabular-nums sm:text-7xl"
         >
-          {step_clock(@loc.step_remaining)}
+          {@time}
         </p>
-        <p class="mt-2 text-sm opacity-70">de {Duration.clock(@loc.step.duration_ms)}</p>
+        <p :if={@caption} id="run-caption" class="mt-2 text-sm opacity-70">{@caption}</p>
       </div>
     </div>
     """

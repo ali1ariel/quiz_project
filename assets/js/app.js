@@ -26,6 +26,7 @@ import {hooks as colocatedHooks} from "phoenix-colocated/quiz_project"
 import topbar from "../vendor/topbar"
 import Sortable from "../vendor/sortable"
 import {alarm} from "./alarm"
+import {timer} from "./timer"
 
 // Exposto em `window` porque os hooks de drag-and-drop (`.SortableZone`, ver
 // `PrioritiesLive.Components.drop_zone/1`) são hooks colocados — vivem como
@@ -36,9 +37,10 @@ import {alarm} from "./alarm"
 // dependência com eles sem duplicar o vendor por hook.
 window.Sortable = Sortable
 
-// Pelo mesmo motivo: os hooks de cronômetro (`.ClockTicker`) tocam os alertas
-// por `window.QuizAlarm`.
+// Pelo mesmo motivo: os hooks de cronômetro (`.PlanRun`, `.ClockRun`) tocam os
+// alertas por `window.QuizAlarm` e dividem o formato/bip/tela acesa em `window.QuizTimer`.
 window.QuizAlarm = alarm
+window.QuizTimer = timer
 
 const colorScheme = window.matchMedia("(prefers-color-scheme: dark)")
 const availableSkins = ["sobrio", "aurora", "classico"]

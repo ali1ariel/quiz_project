@@ -22,16 +22,101 @@ defmodule QuizProjectWeb.PlansLiveTest do
     test "estado vazio e link para criar", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/plans")
 
-      assert has_element?(view, "#plans-empty")
+      assert has_element?(view, "#items-empty")
       assert has_element?(view, "#plan-new")
     end
 
-    test "mostra o plano com total", %{conn: conn, user: user} do
+    test "mostra o plano com total e miniatura", %{conn: conn, user: user} do
       plan = plan_for(user)
       {:ok, view, _html} = live(conn, ~p"/plans")
 
-      assert has_element?(view, "#plans-#{plan.id}", "HIIT curto")
-      assert has_element?(view, "#plans-#{plan.id}", "7:00")
+      assert has_element?(view, "#items-#{plan.id}", "HIIT curto")
+      assert has_element?(view, "#items-#{plan.id}", "7:00")
+      assert has_element?(view, "#items-#{plan.id}", "Série")
+      assert has_element?(view, "#items-#{plan.id}-link[href='/plans/#{plan.id}']")
+    end
+
+    test "menu do plano leva a abrir, executar e editar", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      assert has_element?(view, "#items-#{plan.id}-menu a[href='/plans/#{plan.id}/run']")
+      assert has_element?(view, "#items-#{plan.id}-menu a[href='/plans/#{plan.id}/edit']")
+    end
+
+    test "template aparece só na aba Templates, sem executar nem editar", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      template = plan_for(user, %{name: "Modelo", template: true})
+
+      {:ok, view, _html} = live(conn, ~p"/plans")
+      assert has_element?(view, "#items-#{plan.id}")
+      refute has_element?(view, "#items-#{template.id}")
+      assert has_element?(view, "#tab-plans", "1")
+      assert has_element?(view, "#tab-templates", "1")
+
+      view |> element("#tab-templates") |> render_click()
+
+      assert_patch(view, ~p"/plans?tab=templates")
+      assert has_element?(view, "#items-#{template.id}", "Template")
+      refute has_element?(view, "#items-#{plan.id}")
+      refute has_element?(view, "#items-#{template.id}-menu a[href$='/run']")
+      refute has_element?(view, "#items-#{template.id}-menu a[href$='/edit']")
+    end
+
+    test "plano criado em outro aparelho aparece na lista e nas contagens", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, view, _html} = live(conn, ~p"/plans")
+      assert has_element?(view, "#items-empty")
+      assert has_element?(view, "#tab-plans", "0")
+
+      plan = plan_for(user)
+
+      assert has_element?(view, "#items-#{plan.id}", "HIIT curto")
+      assert has_element?(view, "#tab-plans", "1")
+    end
+
+    test "template criado em outro aparelho só muda a contagem da aba", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      template = plan_for(user, %{name: "Modelo", template: true})
+
+      refute has_element?(view, "#items-#{template.id}")
+      assert has_element?(view, "#tab-templates", "1")
+      assert has_element?(view, "#tab-plans", "0")
+    end
+
+    test "plano editado em outro aparelho atualiza o card", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      {:ok, _} = Plans.update_plan(plan, %{name: "HIIT longo", tree: hiit_tree()})
+
+      assert has_element?(view, "#items-#{plan.id}", "HIIT longo")
+      assert has_element?(view, "#tab-plans", "1")
+    end
+
+    test "o que outra conta cria não aparece", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      {:ok, _} =
+        Plans.create_plan("user:#{Ecto.UUID.generate()}", %{
+          name: "Alheio",
+          tree: hiit_tree()
+        })
+
+      refute has_element?(view, "#items", "Alheio")
+      assert has_element?(view, "#tab-plans", "0")
+    end
+
+    test "aba desconhecida cai em planos", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=qualquer")
+
+      assert has_element?(view, "#tab-plans[aria-current=page]")
     end
   end
 
@@ -252,9 +337,9 @@ defmodule QuizProjectWeb.PlansLiveTest do
 
     test "a lista marca o template", %{conn: conn, user: user} do
       template_for(user)
-      {:ok, view, _html} = live(conn, ~p"/plans")
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=templates")
 
-      assert has_element?(view, "#plans", "Template")
+      assert has_element?(view, "#items", "Template")
     end
   end
 

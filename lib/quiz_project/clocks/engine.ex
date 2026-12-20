@@ -47,9 +47,9 @@ defmodule QuizProject.Clocks.Engine do
     max(0, duration - elapsed_ms(clock, now))
   end
 
-  @doc "Countdown em execução cujo decorrido já alcançou a duração."
+  @doc "Contador em execução, com duração (prazo do countdown ou limite do count-up), que já a alcançou."
   @spec expired?(clock(), DateTime.t()) :: boolean()
-  def expired?(%{mode: :countdown, status: :running, duration_ms: duration} = clock, now)
+  def expired?(%{status: :running, duration_ms: duration} = clock, now)
       when is_integer(duration) do
     elapsed_ms(clock, now) >= duration
   end
@@ -156,6 +156,8 @@ defmodule QuizProject.Clocks.Engine do
       server_now: now,
       running_since: running_since,
       accumulated_ms: accumulated,
+      name: Map.get(clock, :name),
+      color: Map.get(clock, :color, "blue"),
       sound: Map.get(clock, :sound),
       mute_countdown: Map.get(clock, :mute_countdown, false)
     }

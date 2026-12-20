@@ -111,6 +111,10 @@ defmodule QuizProjectWeb.Router do
     get "/contents/:id/images/*path", BookImageController, :show
     get "/wish-store/products/:product_id/images/:id", ProductImageController, :show
 
+    # Antigas telas do contador: seguem funcionando como atalho para a aba nova.
+    get "/clocks", ClockRedirectController, :index
+    get "/clocks/:id", ClockRedirectController, :index
+
     # Vínculo de conta (não login): fica junto de /settings, sob o pipeline
     # autenticado, não sob o pipeline de /login e /register.
     get "/settings/google/connect", GoogleAuthController, :connect
@@ -167,10 +171,6 @@ defmodule QuizProjectWeb.Router do
       live "/wish-store", WishStoreLive.Store
       live "/wish-store/wallet", WishStoreLive.Wallet
       live "/wish-store/:id", WishStoreLive.Show
-
-      # Demo do contador sincronizado — fora da navbar de produto.
-      live "/clocks", ClockDemoLive
-      live "/clocks/:id", ClockDemoLive.Show
 
       # Planos de cronômetros. `/new` antes de `/:id`.
       live "/plans", PlansLive.Index

@@ -7,6 +7,7 @@ defmodule QuizProject.Plans do
   use Ash.Domain
   require Ash.Query
 
+  alias QuizProject.Plans.Notifier
   alias QuizProject.Plans.Plan
   alias QuizProject.Plans.Sounds
   alias QuizProject.Plans.Tree
@@ -29,6 +30,7 @@ defmodule QuizProject.Plans do
       Plan
       |> Ash.Changeset.for_create(:create, params, authorize?: false)
       |> Ash.create()
+      |> broadcast_saved()
     end
   end
 
@@ -43,6 +45,7 @@ defmodule QuizProject.Plans do
       plan
       |> Ash.Changeset.for_update(:update, attrs, authorize?: false)
       |> Ash.update()
+      |> broadcast_saved()
     end
   end
 
@@ -63,8 +66,16 @@ defmodule QuizProject.Plans do
         authorize?: false
       )
       |> Ash.update()
+      |> broadcast_saved()
     end
   end
+
+  defp broadcast_saved({:ok, plan} = result) do
+    Notifier.broadcast_saved(plan)
+    result
+  end
+
+  defp broadcast_saved(error), do: error
 
   @doc """
   Nome de uma cópia. Só muda em caso de conflito: se nenhum plano do dono tem

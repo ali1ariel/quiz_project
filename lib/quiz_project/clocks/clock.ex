@@ -20,15 +20,16 @@ defmodule QuizProject.Clocks.Clock do
     defaults [:read, :destroy]
 
     create :create do
-      accept [:owner_key, :mode, :duration_ms]
+      accept [:owner_key, :mode, :duration_ms, :name, :color]
     end
 
     update :sync_state do
       accept [:status, :accumulated_ms, :running_since]
     end
 
-    update :set_sounds do
-      accept [:sound, :mute_countdown]
+    # Configuração do cronômetro simples; `Clocks.configure/2` só a permite parado.
+    update :configure do
+      accept [:mode, :duration_ms, :name, :color, :sound, :mute_countdown]
     end
   end
 
@@ -62,6 +63,17 @@ defmodule QuizProject.Clocks.Clock do
     end
 
     attribute :running_since, :utc_datetime_usec
+
+    # Só o cronômetro simples usa: título e cor de exibição (chave de `QuizProject.Plans.Palette`).
+    attribute :name, :string do
+      constraints max_length: 80
+    end
+
+    attribute :color, :string do
+      allow_nil? false
+      default "blue"
+      constraints max_length: 16
+    end
 
     # Som ao fim do countdown (id de `QuizProject.Plans.Sounds`, ou "none") e mudo
     # do bip dos 3 últimos segundos. O padrão fica gravado aqui, o mesmo som padrão

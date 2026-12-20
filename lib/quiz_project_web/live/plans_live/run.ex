@@ -220,24 +220,17 @@ defmodule QuizProjectWeb.PlansLive.Run do
       </div>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".PlanRun">
-        const pad = (n) => String(n).padStart(2, "0")
-        const fmtClock = (secs) => {
-          const h = Math.floor(secs / 3600)
-          const m = Math.floor((secs % 3600) / 60)
-          return h > 0 ? `${h}:${pad(m)}:${pad(secs % 60)}` : `${pad(m)}:${pad(secs % 60)}`
-        }
-        const fmtShort = (secs) => {
-          const h = Math.floor(secs / 3600)
-          const m = Math.floor((secs % 3600) / 60)
-          return h > 0 ? `${h}:${pad(m)}:${pad(secs % 60)}` : `${m}:${pad(secs % 60)}`
-        }
+        // Formato, bip e tela acesa vêm de `assets/js/timer.js` (`window.QuizTimer`),
+        // o mesmo do cronômetro simples.
+        const fmtClock = (secs) => window.QuizTimer.clock(secs)
+        const fmtShort = (secs) => window.QuizTimer.short(secs)
 
         export default {
           mounted() {
             this.notified = null
-            this.lastBeep = null
+            this.beeper = window.QuizTimer.beeper()
+            this.wakeLock = window.QuizTimer.wakeLock()
             this.lastPush = 0
-            this.lock = null
             this.syncFromDataset()
             this.interval = setInterval(() => this.tick(), 250)
             this.onVisible = () => {
@@ -248,6 +241,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
             }
             document.addEventListener("visibilitychange", this.onVisible)
             this.tick()
+            this.startPaint()
             this.scrollQueue()
             this.requestWake()
           },
@@ -259,6 +253,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
             this.requestWake()
           },
           destroyed() {
+            cancelAnimationFrame(this.frame)
             clearInterval(this.interval)
             document.removeEventListener("visibilitychange", this.onVisible)
             this.releaseWake()
@@ -282,7 +277,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
             this.wake = d.wake === "true"
             this.alertSound = d.alertSound
             this.countdownSound = d.countdownSound
-            if (this.status !== "running") this.lastBeep = null
+            if (this.status !== "running") this.beeper.reset()
             window.QuizAlarm?.preload([this.alertSound, this.countdownSound])
           },
           tick() {
@@ -291,39 +286,52 @@ defmodule QuizProjectWeb.PlansLive.Run do
             elapsed = Math.min(elapsed, this.total)
 
             const remaining = Math.max(0, this.stepEnd - elapsed)
-            const duration = Math.max(1, this.stepEnd - this.stepStart)
-            const stepElapsed = Math.min(duration, Math.max(0, elapsed - this.stepStart))
             const secs = Math.ceil(remaining / 1000)
 
             this.setText("step-time", fmtClock(secs))
             this.setText("step-time-short", fmtShort(secs))
             this.setText("elapsed", fmtShort(Math.floor(elapsed / 1000)))
             this.setText("remaining", fmtShort(Math.ceil((this.total - elapsed) / 1000)))
-            this.each("ring", (el) =>
-              el.setAttribute("stroke-dasharray", `${(remaining / duration) * 100} 100`)
-            )
-            this.each("step-bar", (el) => (el.style.width = `${(remaining / duration) * 100}%`))
-            this.each("seg-fill", (el) => (el.style.width = `${(stepElapsed / duration) * 100}%`))
-            this.each("playhead", (el) => (el.style.left = `${(elapsed / this.total) * 100}%`))
+            this.paint()
 
             if (this.status !== "running") return
 
             this.beep(remaining)
             if (elapsed >= this.stepEnd) this.stepEnded(this.baseElapsed + (Date.now() - this.syncedAt) - this.stepEnd)
           },
-          // Um bip por segundo nos 3 últimos: ao entrar em 3s, 2s e 1s restantes.
+          // Anel e barras andam a cada quadro (60 fps) em vez de a cada 250 ms do
+          // `tick`, que segue cuidando de textos, bips e fim de etapa (o `tick`
+          // continua rodando em aba oculta, onde o navegador para os quadros).
+          startPaint() {
+            const loop = () => {
+              if (this.status === "running") this.paint()
+              this.frame = requestAnimationFrame(loop)
+            }
+            this.frame = requestAnimationFrame(loop)
+          },
+          paint() {
+            let elapsed = this.baseElapsed
+            if (this.status === "running") elapsed += Math.max(0, Date.now() - this.syncedAt)
+            elapsed = Math.min(elapsed, this.total)
+
+            const remaining = Math.max(0, this.stepEnd - elapsed)
+            const duration = Math.max(1, this.stepEnd - this.stepStart)
+            const stepElapsed = Math.min(duration, Math.max(0, elapsed - this.stepStart))
+
+            this.each("ring", (el) =>
+              el.setAttribute("stroke-dasharray", `${(remaining / duration) * 100} 100`)
+            )
+            this.each("step-bar", (el) => (el.style.width = `${(remaining / duration) * 100}%`))
+            this.each("seg-fill", (el) => (el.style.width = `${(stepElapsed / duration) * 100}%`))
+            this.each("playhead", (el) => (el.style.left = `${(elapsed / this.total) * 100}%`))
+          },
           beep(remaining) {
-            if (!this.sound || remaining <= 0 || remaining > 3000) return
-            const second = Math.ceil(remaining / 1000)
-            if (second === this.lastBeep) return
-            this.lastBeep = second
-            window.QuizAlarm?.play(this.countdownSound)
+            this.beeper.tick(remaining, this.countdownSound, this.sound)
           },
           stepEnded(overshoot) {
             if (this.notified !== this.stepIndex) {
               this.notified = this.stepIndex
-              // Aba que volta de longe do fim (>2s) não toca um alerta atrasado.
-              if (this.sound && overshoot <= 2000) window.QuizAlarm?.play(this.alertSound)
+              if (this.sound) window.QuizTimer.alertAtEnd(overshoot, this.alertSound)
             }
             // O relógio do servidor pode estar uns ms atrás: repete até a etapa virar.
             const now = Date.now()
@@ -348,20 +356,11 @@ defmodule QuizProjectWeb.PlansLive.Run do
               }
             })
           },
-          async requestWake() {
-            const want = this.status === "running" && this.wake
-            if (!want) return this.releaseWake()
-            if (this.lock || !("wakeLock" in navigator)) return
-            try {
-              this.lock = await navigator.wakeLock.request("screen")
-              this.lock.addEventListener("release", () => (this.lock = null))
-            } catch (_error) {
-              this.lock = null
-            }
+          requestWake() {
+            this.wakeLock.sync(this.status === "running" && this.wake)
           },
           releaseWake() {
-            this.lock?.release().catch(() => {})
-            this.lock = null
+            this.wakeLock.release()
           }
         }
       </script>

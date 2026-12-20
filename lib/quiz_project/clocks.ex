@@ -85,16 +85,50 @@ defmodule QuizProject.Clocks do
   end
 
   @doc """
-  Muda o som de fim (`sound`: id do catálogo ou `"none"`) e/ou o mudo da contagem
-  (`mute_countdown`). Só as chaves enviadas mudam; os outros dispositivos
-  inscritos recebem o snapshot novo.
+  O cronômetro simples do dono: o mais recente da chave ou, se ainda não há,
+  um novo parado (countdown de 5 minutos). A criação é serializada por chave
+  para dois aparelhos abrindo ao mesmo tempo não criarem dois.
   """
-  def update_sounds(id, attrs) when is_map(attrs) do
-    with {:ok, changes} <- sound_changes(attrs),
-         {:ok, clock} <- get_clock(id),
+  def current(owner_key) when is_binary(owner_key) do
+    Repo.transaction(fn ->
+      Repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", [owner_key])
+
+      clock =
+        case latest(owner_key) do
+          nil ->
+            {:ok, clock} = create_clock(owner_key, %{mode: :countdown, duration_ms: 300_000})
+            clock
+
+          clock ->
+            clock
+        end
+
+      Engine.snapshot(lazy_finish!(clock, now()), now())
+    end)
+  end
+
+  defp latest(owner_key) do
+    Clock
+    |> Ash.Query.filter(owner_key == ^owner_key)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read!(authorize?: false)
+    |> List.first()
+  end
+
+  @doc """
+  Configura o cronômetro (`mode`, `duration_ms`, `name`, `color`, `sound`,
+  `mute_countdown`; só as chaves enviadas mudam). Só vale parado: devolve
+  `{:error, :not_idle}` com o contador rodando, pausado ou finalizado. Os outros
+  dispositivos inscritos recebem o snapshot novo.
+  """
+  def configure(id, attrs) when is_map(attrs) do
+    with {:ok, clock} <- get_clock(id),
+         :ok <- ensure_idle(clock),
+         {:ok, changes} <- configure_changes(clock, attrs),
          {:ok, updated} <-
            clock
-           |> Ash.Changeset.for_update(:set_sounds, changes, authorize?: false)
+           |> Ash.Changeset.for_update(:configure, changes, authorize?: false)
            |> Ash.update() do
       snapshot = Engine.snapshot(updated, now())
       Notifier.broadcast_updated(snapshot)
@@ -102,27 +136,56 @@ defmodule QuizProject.Clocks do
     end
   end
 
-  defp sound_changes(attrs) do
-    sound = Map.get(attrs, :sound, :keep)
-    mute = Map.get(attrs, :mute_countdown, :keep)
+  defp ensure_idle(%{status: :idle}), do: :ok
+  defp ensure_idle(_clock), do: {:error, :not_idle}
 
-    cond do
-      sound != :keep and not (is_binary(sound) and Sounds.valid?(sound)) ->
-        {:error, :invalid_sound}
+  @configurable [:mode, :duration_ms, :name, :color, :sound, :mute_countdown]
 
-      mute != :keep and not is_boolean(mute) ->
-        {:error, :invalid_mute_countdown}
+  defp configure_changes(clock, attrs) do
+    changes = Map.take(attrs, @configurable)
 
-      true ->
-        {:ok,
-         for(
-           {key, value} <- [sound: sound, mute_countdown: mute],
-           value != :keep,
-           into: %{},
-           do: {key, value}
-         )}
+    merged = %{
+      mode: Map.get(changes, :mode, clock.mode),
+      duration_ms: Map.get(changes, :duration_ms, clock.duration_ms)
+    }
+
+    with :ok <- validate_create(merged),
+         {:ok, changes} <- put_name(changes),
+         :ok <- validate_color(changes),
+         :ok <- validate_sound(changes) do
+      validate_mute(changes)
     end
   end
+
+  defp put_name(%{name: name} = changes) when is_binary(name) do
+    trimmed = String.trim(name)
+
+    if String.length(trimmed) <= 80,
+      do: {:ok, %{changes | name: if(trimmed == "", do: nil, else: trimmed)}},
+      else: {:error, :invalid_name}
+  end
+
+  defp put_name(%{name: nil} = changes), do: {:ok, changes}
+  defp put_name(%{name: _} = _changes), do: {:error, :invalid_name}
+  defp put_name(changes), do: {:ok, changes}
+
+  defp validate_color(%{color: color}) do
+    if QuizProject.Plans.Palette.valid?(color), do: :ok, else: {:error, :invalid_color}
+  end
+
+  defp validate_color(_changes), do: :ok
+
+  defp validate_sound(%{sound: sound}) do
+    if is_binary(sound) and Sounds.valid?(sound), do: :ok, else: {:error, :invalid_sound}
+  end
+
+  defp validate_sound(_changes), do: :ok
+
+  defp validate_mute(%{mute_countdown: mute} = changes) do
+    if is_boolean(mute), do: {:ok, changes}, else: {:error, :invalid_mute_countdown}
+  end
+
+  defp validate_mute(changes), do: {:ok, changes}
 
   defdelegate subscribe(clock_id), to: Notifier
   defdelegate topic(clock_id), to: Notifier

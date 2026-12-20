@@ -1,20 +1,213 @@
 defmodule QuizProjectWeb.PlansLive.Index do
-  @moduledoc "Lista dos planos de cronômetros do usuário."
+  @moduledoc """
+  Listagem de cronômetros do usuário em três abas (`?tab=`): planos, templates
+  e o cronômetro simples. Planos e templates aparecem como cards com miniatura;
+  a aba do cronômetro simples abre direto no cronômetro do usuário (um só,
+  sincronizado entre aparelhos), pronto para configurar e iniciar.
+  """
   use QuizProjectWeb, :live_view
 
+  alias QuizProject.Clocks
   alias QuizProject.Plans
-  alias QuizProject.Plans.Tree
-  import QuizProjectWeb.PlansLive.Components, only: [short: 1]
+  alias QuizProject.Plans.Duration
+  alias QuizProject.Plans.Notifier, as: PlansNotifier
+  alias QuizProject.Plans.Palette
+  alias QuizProject.Plans.Sounds
+  import QuizProjectWeb.PlansLive.ClockParts, only: [screen: 1]
+  import QuizProjectWeb.PlansLive.IndexParts, only: [card: 1]
+
+  @tabs ~w(plans templates clocks)
 
   @impl true
   def mount(_params, _session, socket) do
-    plans = Plans.list_plans("user:#{socket.assigns.current_user.id}")
+    # A lista acompanha o que outros aparelhos da conta criam ou salvam.
+    if connected?(socket), do: PlansNotifier.subscribe(owner_key(socket))
 
+    # Valores iniciais completos: um evento pode chegar antes do `handle_params`.
     {:ok,
      socket
-     |> assign(page_title: "Planos de cronômetros")
-     |> stream(:plans, plans)}
+     |> assign(
+       page_title: "Cronômetros",
+       tab: "plans",
+       clock: nil,
+       duration_draft: nil,
+       focus?: false,
+       members: Map.new(~w(plans templates), &{&1, MapSet.new()})
+     )
+     |> put_counts()
+     |> stream(:items, [])}
   end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    tab = if params["tab"] in @tabs, do: params["tab"], else: "plans"
+
+    {templates, plans} =
+      socket |> owner_key() |> Plans.list_plans() |> Enum.split_with(& &1.template)
+
+    lists = %{"plans" => plans, "templates" => templates}
+    members = Map.new(lists, fn {key, list} -> {key, MapSet.new(list, & &1.id)} end)
+
+    {:noreply,
+     socket
+     |> assign(tab: tab, members: members, duration_draft: nil, focus?: false)
+     |> put_counts()
+     |> load_clock(tab)
+     |> stream(:items, Map.get(lists, tab, []), reset: true)}
+  end
+
+  # Só a aba do cronômetro carrega (e, na primeira vez, cria) o cronômetro e
+  # passa a ouvir as mudanças dele vindas de qualquer aparelho.
+  defp load_clock(socket, "clocks") do
+    {:ok, clock} = Clocks.current(owner_key(socket))
+
+    if connected?(socket) and socket.assigns.clock == nil, do: Clocks.subscribe(clock.id)
+    assign(socket, clock: clock)
+  end
+
+  defp load_clock(socket, _tab), do: socket
+
+  # Plano criado ou salvo em outro aparelho.
+  @impl true
+  def handle_info({:plan_saved, plan}, socket) do
+    key = if plan.template, do: "templates", else: "plans"
+    socket = socket |> track(key, plan.id) |> put_counts()
+
+    if socket.assigns.tab == key,
+      do: {:noreply, stream_insert(socket, :items, plan, at: 0)},
+      else: {:noreply, socket}
+  end
+
+  def handle_info({:clock_updated, snapshot}, socket) do
+    case socket.assigns.clock do
+      %{id: id} when id == snapshot.id ->
+        {:noreply, assign(socket, clock: snapshot, duration_draft: nil)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  # -- cronômetro simples ----------------------------------------------------
+
+  @impl true
+  def handle_event("play", _params, socket), do: command(socket, &Clocks.play/1)
+  def handle_event("pause", _params, socket), do: command(socket, &Clocks.pause/1)
+  def handle_event("reset", _params, socket), do: command(socket, &Clocks.reset/1)
+
+  def handle_event("restart", _params, socket) do
+    command(socket, fn id ->
+      with {:ok, _} <- Clocks.reset(id), do: Clocks.play(id)
+    end)
+  end
+
+  # O servidor pode estar uns ms atrás do navegador no fim: ler o contador
+  # aplica o fim preguiçoso, persiste e publica para todos os aparelhos.
+  def handle_event("sync_clock", _params, %{assigns: %{clock: %{id: id}}} = socket) do
+    case Clocks.snapshot(id) do
+      {:ok, snapshot} -> {:noreply, assign(socket, clock: snapshot)}
+      {:error, _} -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("toggle_focus", _params, socket),
+    do: {:noreply, update(socket, :focus?, &(not &1))}
+
+  def handle_event("set_mode", %{"mode" => mode}, socket) when mode in ~w(countdown countup) do
+    # Countdown precisa de duração; count-up conta sem limite até o usuário pôr um.
+    duration =
+      cond do
+        mode == "countup" -> nil
+        socket.assigns.clock.duration_ms -> socket.assigns.clock.duration_ms
+        true -> 300_000
+      end
+
+    configure(socket, %{mode: String.to_existing_atom(mode), duration_ms: duration})
+  end
+
+  def handle_event("set_color", %{"color" => color}, socket) do
+    if Palette.valid?(color), do: configure(socket, %{color: color}), else: {:noreply, socket}
+  end
+
+  def handle_event("toggle_countdown", _params, socket),
+    do: configure(socket, %{mute_countdown: not socket.assigns.clock.mute_countdown})
+
+  # Um dos campos do formulário mudou (nome, duração ou som).
+  def handle_event("configure", %{"clock" => params}, socket) do
+    with {:ok, attrs} <- form_attrs(params, socket.assigns.clock) do
+      configure(socket, attrs)
+    else
+      {:invalid_duration, text} -> {:noreply, assign(socket, duration_draft: text)}
+    end
+  end
+
+  # Quem toca é o navegador; "Sem som" não manda nada.
+  def handle_event("preview_sound", _params, socket) do
+    case Sounds.playable(socket.assigns.clock.sound) do
+      nil -> {:noreply, socket}
+      id -> {:noreply, push_event(socket, "play_sound", %{id: id})}
+    end
+  end
+
+  defp configure(socket, attrs) do
+    case Clocks.configure(socket.assigns.clock.id, attrs) do
+      {:ok, snapshot} ->
+        {:noreply, assign(socket, clock: snapshot, duration_draft: nil)}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Não foi possível salvar a configuração.")}
+    end
+  end
+
+  defp command(socket, fun) do
+    case fun.(socket.assigns.clock.id) do
+      {:ok, snapshot} -> {:noreply, assign(socket, clock: snapshot, focus?: false)}
+      {:error, _reason} -> {:noreply, socket}
+    end
+  end
+
+  # Campos presentes no formulário que mudou. "" no som é o "Padrão" do seletor.
+  defp form_attrs(params, clock) do
+    attrs =
+      params
+      |> Map.take(["name", "sound"])
+      |> Map.new(fn
+        {"sound", ""} -> {:sound, Sounds.defaults()["timer"]}
+        {key, value} -> {String.to_existing_atom(key), value}
+      end)
+
+    case Map.fetch(params, "duration") do
+      :error -> {:ok, attrs}
+      {:ok, text} -> put_duration(attrs, text, clock)
+    end
+  end
+
+  defp put_duration(attrs, text, %{mode: mode}) do
+    case {String.trim(text), mode} do
+      {"", :countup} -> {:ok, Map.put(attrs, :duration_ms, nil)}
+      {trimmed, _mode} -> parse_duration(attrs, trimmed)
+    end
+  end
+
+  defp parse_duration(attrs, text) do
+    case Duration.parse(text) do
+      {:ok, ms} when ms > 0 -> {:ok, Map.put(attrs, :duration_ms, ms)}
+      _ -> {:invalid_duration, text}
+    end
+  end
+
+  # -- lista -----------------------------------------------------------------
+
+  defp owner_key(socket), do: "user:#{socket.assigns.current_user.id}"
+
+  defp track(socket, key, id),
+    do: update(socket, :members, &Map.update!(&1, key, fn ids -> MapSet.put(ids, id) end))
+
+  defp put_counts(socket),
+    do:
+      assign(socket,
+        counts: Map.new(socket.assigns.members, fn {k, ids} -> {k, MapSet.size(ids)} end)
+      )
 
   @impl true
   def render(assigns) do
@@ -25,13 +218,11 @@ defmodule QuizProjectWeb.PlansLive.Index do
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
     >
-      <div id="plans-index" class="mx-auto max-w-3xl space-y-6">
-        <div class="flex items-end justify-between gap-3">
-          <div>
-            <p class="text-sm font-semibold opacity-70">Cronômetros</p>
-            <h1 class="text-3xl font-bold tracking-tight">Planos</h1>
-          </div>
+      <div id="plans-index" class="mx-auto max-w-6xl space-y-6">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <h1 class="text-3xl font-bold tracking-tight">Cronômetros</h1>
           <.link
+            :if={@tab != "clocks"}
             id="plan-new"
             navigate={~p"/plans/new"}
             class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"
@@ -40,41 +231,81 @@ defmodule QuizProjectWeb.PlansLive.Index do
           </.link>
         </div>
 
-        <div id="plans" phx-update="stream" class="space-y-3">
+        <nav id="plans-tabs" class="flex flex-wrap gap-x-7 border-b border-base-300">
+          <.tab id="tab-plans" current={@tab} key="plans" count={@counts["plans"]} label="Planos" />
+          <.tab
+            id="tab-templates"
+            current={@tab}
+            key="templates"
+            count={@counts["templates"]}
+            label="Templates"
+          />
+          <.tab id="tab-clocks" current={@tab} key="clocks" label="Cronômetro simples" />
+        </nav>
+
+        <p :if={@tab == "templates"} id="templates-note" class="text-sm opacity-70">
+          Templates são modelos: não podem ser editados nem executados, só visualizados.
+        </p>
+
+        <.screen
+          :if={@tab == "clocks" and @clock}
+          clock={@clock}
+          duration_text={duration_text(@clock, @duration_draft)}
+          duration_error?={@duration_draft != nil}
+          focus?={@focus?}
+        />
+
+        <div
+          :if={@tab != "clocks"}
+          id="items"
+          phx-update="stream"
+          class="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] items-start gap-5"
+        >
           <p
-            id="plans-empty"
-            class="hidden rounded-2xl border border-dashed border-base-300 p-8 text-center text-sm opacity-70 only:block"
+            id="items-empty"
+            class="col-span-full hidden rounded-2xl border border-dashed border-base-300 p-8 text-center text-sm opacity-70 only:block"
           >
-            Nenhum plano ainda. Crie o primeiro para montar uma sequência de cronômetros.
+            {empty_text(@tab)}
           </p>
-          <.link
-            :for={{id, plan} <- @streams.plans}
-            id={id}
-            navigate={~p"/plans/#{plan.id}"}
-            class="flex items-center justify-between gap-4 rounded-2xl border border-base-300 bg-base-100 px-5 py-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-          >
-            <div class="min-w-0">
-              <p class="truncate font-semibold">
-                {plan.name}
-                <span
-                  :if={plan.template}
-                  class="ml-2 rounded-full border border-base-300 bg-base-200 px-2 py-0.5 align-middle text-[0.65rem] font-semibold uppercase tracking-wide opacity-80"
-                >
-                  Template
-                </span>
-              </p>
-              <p :if={plan.description} class="truncate text-sm opacity-70">{plan.description}</p>
-              <p class="mt-1 text-xs opacity-70">
-                {Tree.timer_count(plan.tree)} cronômetros · {Tree.step_count(plan.tree)} etapas
-              </p>
-            </div>
-            <span class="font-mono text-xl font-semibold tabular-nums">
-              {short(Tree.duration_ms(plan.tree))}
-            </span>
-          </.link>
+          <.card :for={{id, item} <- @streams.items} id={id} item={item} />
         </div>
       </div>
     </Layouts.app>
     """
   end
+
+  attr :id, :string, required: true
+  attr :current, :string, required: true
+  attr :key, :string, required: true
+  attr :count, :integer, default: nil
+  attr :label, :string, required: true
+
+  defp tab(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      patch={if(@key == "plans", do: ~p"/plans", else: ~p"/plans?tab=#{@key}")}
+      aria-current={if(@key == @current, do: "page", else: "false")}
+      class={[
+        "-mb-px border-b-2 py-2.5 text-[0.95rem] font-semibold transition",
+        if(@key == @current,
+          do: "border-primary",
+          else: "border-transparent opacity-70 hover:opacity-100"
+        )
+      ]}
+    >
+      {@label} <span :if={@count} class="ml-1.5 text-xs opacity-70">{@count}</span>
+    </.link>
+    """
+  end
+
+  # Duração inválida digitada fica no campo até a próxima mudança válida.
+  defp duration_text(_clock, draft) when is_binary(draft), do: draft
+  defp duration_text(%{duration_ms: nil}, _draft), do: ""
+  defp duration_text(%{duration_ms: ms}, _draft), do: Duration.clock(ms)
+
+  defp empty_text("plans"),
+    do: "Nenhum plano ainda. Crie o primeiro para montar uma sequência de cronômetros."
+
+  defp empty_text("templates"), do: "Nenhum template ainda."
 end

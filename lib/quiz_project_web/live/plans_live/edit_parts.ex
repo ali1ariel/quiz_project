@@ -195,20 +195,41 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
   """
   def duration_input(assigns) do
     ~H"""
-    <input
+    <.duration_field
       id={"duration-#{@node["id"]}"}
       name={"nodes[#{@node["id"]}][duration]"}
       value={Map.get(@drafts, @node["id"], clock(@node["duration_ms"]))}
+      invalid?={Map.has_key?(@drafts, @node["id"])}
+      class={@class}
+    />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :name, :string, required: true
+  attr :value, :string, required: true
+  attr :invalid?, :boolean, default: false
+  attr :placeholder, :string, default: nil
+  attr :class, :string, default: "h-10 w-24 text-base"
+
+  @doc "O campo em si, sem amarra com um nó: serve ao plano e ao cronômetro simples."
+  def duration_field(assigns) do
+    ~H"""
+    <input
+      id={@id}
+      name={@name}
+      value={@value}
+      placeholder={@placeholder}
       phx-hook=".DurationInput"
       phx-debounce="blur"
       inputmode="numeric"
       autocomplete="off"
       aria-label="Duração"
-      aria-invalid={to_string(Map.has_key?(@drafts, @node["id"]))}
+      aria-invalid={to_string(@invalid?)}
       class={[
         "rounded-lg border bg-base-100 px-3 text-center font-mono font-semibold",
         @class,
-        if(Map.has_key?(@drafts, @node["id"]), do: "border-error", else: "border-base-300")
+        if(@invalid?, do: "border-error", else: "border-base-300")
       ]}
     />
     <script :type={Phoenix.LiveView.ColocatedHook} name=".DurationInput">

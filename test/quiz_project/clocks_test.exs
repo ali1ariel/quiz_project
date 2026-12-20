@@ -34,36 +34,84 @@ defmodule QuizProject.ClocksTest do
       assert snapshot.sound == clock.sound
       assert snapshot.mute_countdown == false
     end
+  end
 
-    test "update_sounds muda só o que foi enviado e publica o snapshot novo" do
+  describe "current/1" do
+    test "cria um cronômetro parado na primeira vez e devolve o mesmo depois" do
+      assert {:ok,
+              %{status: :idle, mode: :countdown, duration_ms: 300_000, color: "blue"} = first} =
+               Clocks.current(@owner)
+
+      assert {:ok, %{id: id}} = Clocks.current(@owner)
+      assert id == first.id
+    end
+
+    test "cada dono tem o seu" do
+      {:ok, mine} = Clocks.current(@owner)
+      {:ok, other} = Clocks.current("user:outro")
+
+      refute mine.id == other.id
+    end
+  end
+
+  describe "configure/2" do
+    test "muda só o que foi enviado e publica o snapshot novo" do
       clock = countdown()
       Clocks.subscribe(clock.id)
 
-      assert {:ok, %{sound: "bell", mute_countdown: false}} =
-               Clocks.update_sounds(clock.id, %{sound: "bell"})
+      assert {:ok, %{name: "Foco", color: "green", sound: "bell", duration_ms: 10_000}} =
+               Clocks.configure(clock.id, %{name: "  Foco ", color: "green", sound: "bell"})
 
-      assert_receive {:clock_updated, %{sound: "bell"}}
+      assert_receive {:clock_updated, %{name: "Foco", color: "green"}}
 
-      assert {:ok, %{sound: "bell", mute_countdown: true}} =
-               Clocks.update_sounds(clock.id, %{mute_countdown: true})
-
-      assert {:ok, %{sound: "none"}} = Clocks.update_sounds(clock.id, %{sound: "none"})
-
-      {:ok, reloaded} = Clocks.get_clock(clock.id)
-      assert {reloaded.sound, reloaded.mute_countdown} == {"none", true}
+      assert {:ok, %{name: nil, mute_countdown: true}} =
+               Clocks.configure(clock.id, %{name: "", mute_countdown: true})
     end
 
-    test "som desconhecido ou mudo que não é booleano são recusados e nada muda" do
+    test "troca de modo respeitando a duração" do
       clock = countdown()
 
-      assert {:error, :invalid_sound} = Clocks.update_sounds(clock.id, %{sound: "inexistente"})
-      assert {:error, :invalid_sound} = Clocks.update_sounds(clock.id, %{sound: nil})
+      assert {:error, :duration_required} =
+               Clocks.configure(clock.id, %{duration_ms: nil})
+
+      assert {:ok, %{mode: :countup, duration_ms: nil}} =
+               Clocks.configure(clock.id, %{mode: :countup, duration_ms: nil})
+    end
+
+    test "valores inválidos são recusados e nada muda" do
+      clock = countdown()
+
+      assert {:error, :invalid_sound} = Clocks.configure(clock.id, %{sound: "inexistente"})
+      assert {:error, :invalid_color} = Clocks.configure(clock.id, %{color: "rosa"})
 
       assert {:error, :invalid_mute_countdown} =
-               Clocks.update_sounds(clock.id, %{mute_countdown: "sim"})
+               Clocks.configure(clock.id, %{mute_countdown: "sim"})
+
+      assert {:error, :invalid_name} =
+               Clocks.configure(clock.id, %{name: String.duplicate("a", 81)})
 
       {:ok, reloaded} = Clocks.get_clock(clock.id)
-      assert {reloaded.sound, reloaded.mute_countdown} == {"software-interface-start", false}
+
+      assert {reloaded.sound, reloaded.color, reloaded.mute_countdown, reloaded.name} ==
+               {"software-interface-start", "blue", false, nil}
+    end
+
+    test "só vale parado" do
+      clock = countdown()
+      {:ok, _} = Clocks.play(clock.id, now: @now)
+
+      assert {:error, :not_idle} = Clocks.configure(clock.id, %{name: "Tarde demais"})
+
+      {:ok, _} = Clocks.reset(clock.id, now: @now)
+      assert {:ok, %{name: "Agora vai"}} = Clocks.configure(clock.id, %{name: "Agora vai"})
+    end
+
+    test "count-up com limite finaliza ao alcançá-lo" do
+      {:ok, clock} = Clocks.create_clock(@owner, %{mode: :countup, duration_ms: 5_000})
+      {:ok, _} = Clocks.play(clock.id, now: @now)
+
+      assert {:ok, %{status: :finished, elapsed_ms: 5_000}} =
+               Clocks.snapshot(clock.id, now: DateTime.add(@now, 8, :second))
     end
   end
 
