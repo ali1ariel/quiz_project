@@ -233,7 +233,8 @@
         </p>
         <p class="text-sm leading-6 opacity-75">
           As ferramentas disponíveis espelham os endpoints REST uma a uma — cada domínio (
-          <strong>Referência</strong> abaixo) lista as suas junto com o endpoint equivalente.
+          <strong>Referência</strong>
+          abaixo) lista as suas junto com o endpoint equivalente.
         </p>
         <div class="overflow-hidden rounded-xl bg-neutral text-neutral-content">
           <div class="border-b border-white/10 px-5 py-3 text-xs opacity-70">
@@ -483,8 +484,7 @@
         <p class="mt-2 max-w-3xl leading-7 opacity-70">
           Escolha um domínio abaixo. Cada aba reúne os modelos de dados, os endpoints REST (abra
           uma rota para ver corpo, regras e resposta) e as ferramentas MCP equivalentes desse
-          domínio. Todas exigem Bearer token, exceto a emissão inicial em
-          <code>POST /auth/tokens</code>.
+          domínio. Todas exigem Bearer token, exceto a emissão inicial em <code>POST /auth/tokens</code>.
         </p>
       </div>
 
@@ -538,8 +538,12 @@
               <:field name="active" type="boolean" presence="Sempre">
                 Se <code>false</code>, o link existe, mas não aceita novas respostas.
               </:field>
-              <:field name="inserted_at" type="datetime" presence="Sempre">Data de criação.</:field>
-              <:field name="updated_at" type="datetime" presence="Sempre">Última alteração.</:field>
+              <:field name="inserted_at" type="datetime" presence="Sempre">
+                Data de criação.
+              </:field>
+              <:field name="updated_at" type="datetime" presence="Sempre">
+                Última alteração.
+              </:field>
               <:field name="versions" type="VersionSummary[]" presence="Sempre">
                 Versões da mais recente para a mais antiga. Cada item tem <code>id</code>, <code>version_number</code>, <code>name</code>, <code>status</code>,
                 <code>published_at</code>
@@ -549,7 +553,9 @@
 
             <.api_fields title="Version · versão completa">
               <:field name="id" type="UUID" presence="Sempre">Identificador da versão.</:field>
-              <:field name="quiz_id" type="UUID" presence="Sempre">Identificador do quiz pai.</:field>
+              <:field name="quiz_id" type="UUID" presence="Sempre">
+                Identificador do quiz pai.
+              </:field>
               <:field name="version_number" type="integer" presence="Sempre">
                 Começa em 1 e cresce a cada novo rascunho.
               </:field>
@@ -575,8 +581,12 @@
               <:field name="changelog" type="string[]" presence="Sempre">
                 Resumo de alterações gerado na publicação.
               </:field>
-              <:field name="inserted_at" type="datetime" presence="Sempre">Data de criação.</:field>
-              <:field name="updated_at" type="datetime" presence="Sempre">Última alteração.</:field>
+              <:field name="inserted_at" type="datetime" presence="Sempre">
+                Data de criação.
+              </:field>
+              <:field name="updated_at" type="datetime" presence="Sempre">
+                Última alteração.
+              </:field>
               <:field name="questions" type="Question[]" presence="Sempre">
                 Questões ordenadas por <code>position</code>.
               </:field>
@@ -621,7 +631,9 @@
             </.api_fields>
 
             <.api_fields title="Option">
-              <:field name="id" type="UUID" presence="Sempre">Identificador da alternativa.</:field>
+              <:field name="id" type="UUID" presence="Sempre">
+                Identificador da alternativa.
+              </:field>
               <:field name="identity_key" type="UUID" presence="Sempre">
                 Identidade estável entre versões.
               </:field>
@@ -723,7 +735,11 @@
                 <:field name="unequal_weights" type="boolean" presence="Opcional · padrão false">
                   Ativa pesos por questão.
                 </:field>
-                <:field name="question_order_mode" type="enum" presence="Opcional · padrão fixed">
+                <:field
+                  name="question_order_mode"
+                  type="enum"
+                  presence="Opcional · padrão fixed"
+                >
                   <code>fixed</code>, <code>random</code> ou <code>ai</code>.
                 </:field>
               </.api_fields>
@@ -887,7 +903,9 @@
                   ID da versão obtido em <code>Quiz.versions</code>.
                 </:field>
               </.api_fields>
-              <p class="text-sm">Retorna a versão completa, com todas as questões e alternativas.</p>
+              <p class="text-sm">
+                Retorna a versão completa, com todas as questões e alternativas.
+              </p>
             </.api_endpoint>
 
             <.api_endpoint
@@ -943,7 +961,8 @@
             >
               <p class="text-sm leading-6 opacity-75">
                 Valida, publica e congela o rascunho. Também gera tags internas de IA e o changelog.
-                Não recebe body. Se houver problemas de conteúdo, retorna <code>422</code> com todos
+                Não recebe body. Se houver problemas de conteúdo, retorna <code>422</code>
+                com todos
                 os erros em <code>error.details</code>.
               </p>
               <div class="rounded-xl border border-base-300 bg-base-100 p-4 text-sm leading-6">
@@ -998,7 +1017,8 @@
                   Peso da questão.
                 </:field>
                 <:field name="options" type="OptionInput[]" presence="Opcional · padrão []">
-                  Alternativas com <code>text</code>, <code>correct</code> e <code>position</code>.
+                  Alternativas com <code>text</code>, <code>correct</code>
+                  e <code>position</code>.
                 </:field>
               </.api_fields>
               <pre class="overflow-x-auto rounded-xl bg-neutral p-4 text-sm leading-6 text-neutral-content"><code phx-no-curly-interpolation>{
@@ -1034,7 +1054,11 @@
                 <:field name="options[].text" type="string" presence="Opcional">
                   Texto da alternativa.
                 </:field>
-                <:field name="options[].correct" type="boolean" presence="Opcional · padrão false">
+                <:field
+                  name="options[].correct"
+                  type="boolean"
+                  presence="Opcional · padrão false"
+                >
                   Participa do gabarito.
                 </:field>
                 <:field name="options[].position" type="integer" presence="Opcional · padrão 0">
@@ -1144,7 +1168,9 @@
                   <code>POST /quizzes</code> ou <code>POST /quizzes/import</code>
                 </p>
                 <p class="mt-1 text-sm leading-6 opacity-70">
-                  Guarde <code>data.id</code> como VERSION_ID e <code>data.quiz_id</code> como QUIZ_ID.
+                  Guarde <code>data.id</code>
+                  como VERSION_ID e <code>data.quiz_id</code>
+                  como QUIZ_ID.
                 </p>
               </li>
               <li class="rounded-2xl border border-base-300 p-5">
@@ -1156,14 +1182,18 @@
               </li>
               <li class="rounded-2xl border border-base-300 p-5">
                 <span class="text-xs font-bold text-primary">3 · VALIDAR</span>
-                <p class="mt-2 font-semibold"><code>POST /quiz-versions/VERSION_ID/validate</code></p>
+                <p class="mt-2 font-semibold">
+                  <code>POST /quiz-versions/VERSION_ID/validate</code>
+                </p>
                 <p class="mt-1 text-sm leading-6 opacity-70">
                   Prossiga apenas quando <code>data.valid</code> for <code>true</code>.
                 </p>
               </li>
               <li class="rounded-2xl border border-base-300 p-5">
                 <span class="text-xs font-bold text-primary">4 · PUBLICAR</span>
-                <p class="mt-2 font-semibold"><code>POST /quiz-versions/VERSION_ID/publish</code></p>
+                <p class="mt-2 font-semibold">
+                  <code>POST /quiz-versions/VERSION_ID/publish</code>
+                </p>
                 <p class="mt-1 text-sm leading-6 opacity-70">
                   A versão se torna imutável. Use <code>POST /quizzes/QUIZ_ID/drafts</code>
                   para a próxima edição.
@@ -1193,8 +1223,12 @@
               <:field name="link_text" type="string" presence="Opcional">
                 Texto exibido para o link externo.
               </:field>
-              <:field name="inserted_at" type="datetime" presence="Sempre">Data de criação.</:field>
-              <:field name="updated_at" type="datetime" presence="Sempre">Última alteração.</:field>
+              <:field name="inserted_at" type="datetime" presence="Sempre">
+                Data de criação.
+              </:field>
+              <:field name="updated_at" type="datetime" presence="Sempre">
+                Última alteração.
+              </:field>
             </.api_fields>
           </div>
 
@@ -1268,7 +1302,8 @@
                 Números agregados de Prioridades, Kanban e Wish Store da conta autenticada — para
                 auditar se os preços da loja fazem sentido perto do ritmo de ganho de pontos, e
                 servir de base para visões próprias. Não recebe query params nem path params; sempre
-                traz o panorama completo. Os mapas de contagem (<code>by_type</code>, <code>by_tier</code>
+                traz o panorama completo. Os mapas de contagem (<code>by_type</code>,
+                <code>by_tier</code>
                 etc.) não têm um veredito embutido — são só os números, pra quem consumir decidir.
               </p>
               <.api_fields title="data.priorities">
@@ -1317,10 +1352,12 @@
                   Capturas soltas (sem item nem hábito associado).
                 </:field>
                 <:field name="completion_rate" type="number | null" presence="Sempre">
-                  Concluídas ÷ resolvidas (flow <code>feito</code>); <code>null</code> sem nenhuma resolvida ainda.
+                  Concluídas ÷ resolvidas (flow <code>feito</code>); <code>null</code>
+                  sem nenhuma resolvida ainda.
                 </:field>
                 <:field name="recent" type="object" presence="Sempre">
-                  Recorte dos últimos <code>window_days</code> dias (30 por padrão): <code>count</code>, <code>completed_count</code>
+                  Recorte dos últimos <code>window_days</code>
+                  dias (30 por padrão): <code>count</code>, <code>completed_count</code>
                   e <code>store_points_earned</code>.
                 </:field>
               </.api_fields>
@@ -1329,7 +1366,10 @@
                   Total de produtos cadastrados.
                 </:field>
                 <:field name="price_stats" type="object" presence="Sempre">
-                  <code>min</code>, <code>max</code>, <code>avg</code> e <code>median</code> dos preços; tudo <code>null</code> sem nenhum produto.
+                  <code>min</code>, <code>max</code>, <code>avg</code>
+                  e <code>median</code>
+                  dos preços; tudo <code>null</code>
+                  sem nenhum produto.
                 </:field>
                 <:field name="redemptions" type="object" presence="Sempre">
                   <code>count</code> e <code>total_points_spent</code> de todos os resgates.
@@ -1355,8 +1395,10 @@
                   Saldo atual da carteira de pontos.
                 </:field>
                 <:field name="products" type="object[]" presence="Sempre">
-                  Cada item: <code>id</code>, <code>name</code>, <code>price</code>, <code>days_of_earning</code>
-                  (preço ÷ ritmo médio; <code>null</code> sem ganho registrado na janela) e <code>affordable_now</code>
+                  Cada item: <code>id</code>, <code>name</code>, <code>price</code>,
+                  <code>days_of_earning</code>
+                  (preço ÷ ritmo médio; <code>null</code>
+                  sem ganho registrado na janela) e <code>affordable_now</code>
                   (se o saldo atual cobre o preço).
                 </:field>
               </.api_fields>
@@ -1438,8 +1480,10 @@
               response="200 · materials_imported"
             >
               <p class="text-sm leading-6 opacity-75">
-                Recebe um bundle <code>.tar.gz</code> (multipart, campo <code>bundle</code>) gerado
-                por <code>mix study.export</code> e substitui os materiais nele contidos, sempre
+                Recebe um bundle <code>.tar.gz</code>
+                (multipart, campo <code>bundle</code>) gerado
+                por <code>mix study.export</code>
+                e substitui os materiais nele contidos, sempre
                 associados à conta autenticada. Pensado pra sincronizar conteúdo entre ambientes —
                 não é um formato pra um agente de IA gerar do zero.
               </p>

@@ -341,7 +341,8 @@ defmodule QuizProjectWeb.Api.OpenApiController do
           },
           link_text: %{
             type: "string",
-            description: "Texto exibido para o link externo (opcional, exigido junto com link_url)"
+            description:
+              "Texto exibido para o link externo (opcional, exigido junto com link_url)"
           }
         }
       },
@@ -360,12 +361,14 @@ defmodule QuizProjectWeb.Api.OpenApiController do
                   by_type: %{
                     type: "object",
                     additionalProperties: %{type: "integer"},
-                    description: "Contagem por item_type: book, quiz_goal, course, checklist, manual"
+                    description:
+                      "Contagem por item_type: book, quiz_goal, course, checklist, manual"
                   },
                   by_tier: %{
                     type: "object",
                     additionalProperties: %{type: "integer"},
-                    description: "Contagem por tier (S/A/B/C/D); itens sem tier somam na chave \"nil\""
+                    description:
+                      "Contagem por tier (S/A/B/C/D); itens sem tier somam na chave \"nil\""
                   },
                   total_store_points: %{type: "integer"}
                 }
@@ -477,7 +480,8 @@ defmodule QuizProjectWeb.Api.OpenApiController do
                     price: %{type: "integer"},
                     days_of_earning: %{
                       type: ["number", "null"],
-                      description: "price ÷ avg_daily_earning; null sem ganho registrado na janela"
+                      description:
+                        "price ÷ avg_daily_earning; null sem ganho registrado na janela"
                     },
                     affordable_now: %{
                       type: "boolean",
