@@ -115,6 +115,8 @@ defmodule QuizProjectWeb.Router do
     # autenticado, não sob o pipeline de /login e /register.
     get "/settings/google/connect", GoogleAuthController, :connect
     get "/settings/google/callback", GoogleAuthController, :callback
+    get "/settings/notion/connect", NotionAuthController, :connect
+    get "/settings/notion/callback", NotionAuthController, :callback
 
     live_session :authenticated,
       on_mount: [

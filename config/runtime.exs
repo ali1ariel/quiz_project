@@ -174,6 +174,19 @@ if config_env() != :test do
   end
 end
 
+# Conexão com o Notion: OAuth2 por usuário, cada um com seu próprio
+# workspace (ver `QuizProject.Notion`). Sem NOTION_CLIENT_ID, a aba "Notion"
+# em Settings fica desativada. Reaproveita `:calendar_token_encryption_key`
+# (configurado acima) para o `access_token` da conexão.
+if config_env() != :test do
+  config :quiz_project,
+    notion_client_id: System.get_env("NOTION_CLIENT_ID"),
+    notion_client_secret: System.get_env("NOTION_CLIENT_SECRET"),
+    notion_oauth_redirect_uri:
+      System.get_env("NOTION_OAUTH_REDIRECT_URI") ||
+        "https://#{System.get_env("PHX_HOST") || "localhost"}/settings/notion/callback"
+end
+
 config :quiz_project, QuizProjectWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 

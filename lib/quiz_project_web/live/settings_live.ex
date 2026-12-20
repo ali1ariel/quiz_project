@@ -5,11 +5,12 @@ defmodule QuizProjectWeb.SettingsLive do
 
   alias QuizProject.Accounts
   alias QuizProject.GoogleCalendar
+  alias QuizProject.Notion
   alias QuizProject.Priorities
   alias QuizProject.Store
   alias QuizProjectWeb.WishStoreLive.Components, as: StoreComponents
 
-  @tabs ~w(profile security tokens calendar store)
+  @tabs ~w(profile security tokens calendar notion store)
   @store_tabs ~w(gift_card products defaults)
 
   @impl true
@@ -77,6 +78,16 @@ defmodule QuizProjectWeb.SettingsLive do
             >
               <.icon name="hero-calendar-days" class="size-5" />
               <span>Google Agenda</span>
+            </button>
+            <button
+              id="settings-tab-notion"
+              type="button"
+              phx-click="switch_tab"
+              phx-value-tab="notion"
+              class={tab_class(@tab == "notion")}
+            >
+              <.icon name="hero-document-text" class="size-5" />
+              <span>Notion</span>
             </button>
             <button
               id="settings-tab-store"
@@ -417,6 +428,93 @@ defmodule QuizProjectWeb.SettingsLive do
             </div>
           </section>
 
+          <section :if={@tab == "notion"} id="notion-settings" class="space-y-5">
+            <div class="rounded-3xl border border-base-300 bg-base-200 p-6 shadow-sm sm:p-8">
+              <div class="flex items-start gap-4">
+                <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary">
+                  <.icon name="hero-document-text" class="size-6" />
+                </span>
+                <div>
+                  <h2 class="text-xl font-bold">Notion</h2>
+                  <p class="mt-1 max-w-2xl text-sm leading-6 opacity-70">
+                    Conecte seu workspace Notion e escolha uma página para servir de pasta —
+                    conteúdo exportado do QuizProject vai virar subpágina dela.
+                  </p>
+                </div>
+              </div>
+
+              <div
+                :if={!@notion_configured?}
+                class="mt-6 rounded-2xl border border-dashed border-base-300 px-6 py-8 text-center text-sm opacity-70"
+              >
+                Integração com Notion ainda não configurada neste ambiente.
+              </div>
+
+              <div :if={@notion_configured? && is_nil(@notion_connection)} class="mt-6">
+                <a
+                  id="connect-notion"
+                  href={~p"/settings/notion/connect"}
+                  class="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-primary-content transition hover:-translate-y-0.5 hover:shadow-lg"
+                >
+                  <.icon name="hero-link" class="size-4" /> Conectar Notion
+                </a>
+              </div>
+
+              <div :if={@notion_configured? && @notion_connection} class="mt-6 space-y-4">
+                <div class="flex flex-col justify-between gap-4 rounded-2xl bg-base-200 px-5 py-4 sm:flex-row sm:items-center">
+                  <div>
+                    <p class="font-semibold">
+                      Conectado ao workspace {@notion_connection.workspace_name || "Notion"}
+                    </p>
+                    <p class="mt-1 text-xs opacity-70">
+                      {notion_parent_page_label(@notion_connection)}
+                    </p>
+                  </div>
+                  <button
+                    id="disconnect-notion"
+                    type="button"
+                    phx-click="disconnect_notion"
+                    data-confirm="Desconectar o Notion? Nenhuma página criada lá é afetada, só paramos de usar a conexão."
+                    class="rounded-full px-5 py-2.5 text-sm font-semibold text-error transition hover:bg-error/10"
+                  >
+                    Desconectar
+                  </button>
+                </div>
+
+                <div
+                  :if={@notion_connection.last_sync_error}
+                  class="rounded-2xl border border-warning/40 bg-warning/10 px-5 py-4 text-sm text-warning"
+                >
+                  {@notion_connection.last_sync_error}
+                </div>
+
+                <.form
+                  for={@notion_parent_page_form}
+                  id="notion-parent-page-form"
+                  phx-submit="save_notion_parent_page"
+                  class="flex flex-col gap-3 sm:flex-row sm:items-end"
+                >
+                  <div class="flex-1">
+                    <.input
+                      field={@notion_parent_page_form[:page_id]}
+                      type="text"
+                      label="Página-pai no Notion"
+                      placeholder="Cole o ID ou a URL da página"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    class="mb-2 shrink-0 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-primary-content transition hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-wait disabled:opacity-60"
+                    phx-disable-with="Salvando…"
+                  >
+                    Salvar página
+                  </button>
+                </.form>
+              </div>
+            </div>
+          </section>
+
           <section :if={@tab == "store"} id="store-settings" class="space-y-5">
             <nav
               id="store-subtabs"
@@ -683,6 +781,9 @@ defmodule QuizProjectWeb.SettingsLive do
      |> assign(:token_count, length(tokens))
      |> assign(:google_configured?, google_configured?())
      |> assign(:google_connection, google_connection(user))
+     |> assign(:notion_configured?, notion_configured?())
+     |> assign(:notion_connection, notion_connection(user))
+     |> assign(:notion_parent_page_form, notion_parent_page_form())
      |> assign(:gift_card_form, gift_card_form())
      |> assign(:store_balance, Priorities.wallet_balance(user))
      |> assign(:point_defaults_form, point_defaults_form(Priorities.get_point_defaults(user)))
@@ -805,6 +906,44 @@ defmodule QuizProjectWeb.SettingsLive do
      socket
      |> assign(:google_connection, nil)
      |> put_flash(:info, "Google Agenda desconectado.")}
+  end
+
+  def handle_event("disconnect_notion", _params, socket) do
+    Notion.disconnect(socket.assigns.current_user)
+
+    {:noreply,
+     socket
+     |> assign(:notion_connection, nil)
+     |> put_flash(:info, "Notion desconectado.")}
+  end
+
+  def handle_event("save_notion_parent_page", %{"notion_parent_page" => params}, socket) do
+    case Notion.set_parent_page(socket.assigns.current_user, params["page_id"]) do
+      {:ok, connection} ->
+        {:noreply,
+         socket
+         |> assign(:notion_connection, connection)
+         |> assign(:notion_parent_page_form, notion_parent_page_form())
+         |> put_flash(:info, "Página do Notion configurada.")}
+
+      {:error, :invalid_page_id} ->
+        {:noreply,
+         put_flash(socket, :error, "Isso não parece ser um ID ou link de página do Notion.")}
+
+      {:error, :page_not_accessible} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Não encontramos acesso a essa página. Compartilhe-a com a integração no Notion e tente de novo."
+         )}
+
+      {:error, :not_connected} ->
+        {:noreply, put_flash(socket, :error, "Conecte o Notion antes de configurar a página.")}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Não foi possível salvar a página agora.")}
+    end
   end
 
   def handle_event("grant_gift_card", %{"gift_card" => params}, socket) do
@@ -973,4 +1112,23 @@ defmodule QuizProjectWeb.SettingsLive do
 
   defp sync_status_label(%{last_synced_at: datetime}),
     do: "última sincronização em #{format_datetime(datetime)}"
+
+  defp notion_configured? do
+    Application.get_env(:quiz_project, :notion_client_id) not in [nil, ""]
+  end
+
+  defp notion_connection(user) do
+    case Accounts.get_notion_connection(user) do
+      {:ok, connection} -> connection
+      {:error, :not_found} -> nil
+    end
+  end
+
+  defp notion_parent_page_form, do: to_form(%{"page_id" => ""}, as: :notion_parent_page)
+
+  defp notion_parent_page_label(%{parent_page_id: nil}),
+    do: "nenhuma página configurada ainda"
+
+  defp notion_parent_page_label(%{parent_page_id: page_id}),
+    do: "página-pai: #{page_id}"
 end

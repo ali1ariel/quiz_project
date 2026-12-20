@@ -75,9 +75,12 @@ defmodule Mix.Tasks.Priorities.DedupeActivities do
   end
 
   defp report(rows) do
-    total_extra = Enum.reduce(rows, 0, fn [_ids, _u, _i, _h, _t, _d, total], acc -> acc + total - 1 end)
+    total_extra =
+      Enum.reduce(rows, 0, fn [_ids, _u, _i, _h, _t, _d, total], acc -> acc + total - 1 end)
 
-    Mix.shell().info("#{length(rows)} grupo(s) duplicado(s), #{total_extra} linha(s) a remover:\n")
+    Mix.shell().info(
+      "#{length(rows)} grupo(s) duplicado(s), #{total_extra} linha(s) a remover:\n"
+    )
 
     Enum.each(rows, fn [ids, _user_id, item_id, habit_id, title, logical_date, total] ->
       [keep | drop] = ids
@@ -95,7 +98,9 @@ defmodule Mix.Tasks.Priorities.DedupeActivities do
     Mix.shell().info("\n#{length(deleted)} atividade(s) duplicada(s) removida(s):")
 
     Enum.each(deleted, fn [id, title, flow, status, logical_date] ->
-      Mix.shell().info("  - #{id} #{inspect(title)} flow=#{flow} status=#{status} logical_date=#{logical_date}")
+      Mix.shell().info(
+        "  - #{id} #{inspect(title)} flow=#{flow} status=#{status} logical_date=#{logical_date}"
+      )
     end)
   end
 end

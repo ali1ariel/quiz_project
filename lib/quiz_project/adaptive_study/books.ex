@@ -691,7 +691,12 @@ defmodule QuizProject.AdaptiveStudy.Books do
   escopada ao capítulo — `node_id` só precisa ser único dentro do capítulo que
   a IA processou, nunca no livro inteiro.
   """
-  def demarcate(%Chapter{id: chapter_id, material_id: material_id}, node_id, positions, opts \\ [])
+  def demarcate(
+        %Chapter{id: chapter_id, material_id: material_id},
+        node_id,
+        positions,
+        opts \\ []
+      )
       when is_list(positions) do
     confidence = Keyword.get(opts, :confidence, Decimal.new("1.0"))
 

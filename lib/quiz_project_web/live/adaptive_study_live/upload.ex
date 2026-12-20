@@ -184,7 +184,9 @@ defmodule QuizProjectWeb.AdaptiveStudyLive.Upload do
               class="btn btn-primary inline-flex items-center justify-center gap-2 rounded-full px-8 max-sm:w-full"
               disabled={@loading? or not @ai_authorized?}
               title={
-                if @ai_authorized?, do: nil, else: "Seu usuário não está autorizado a processar com IA"
+                if @ai_authorized?,
+                  do: nil,
+                  else: "Seu usuário não está autorizado a processar com IA"
               }
             >
               <%= if @loading? do %>

@@ -19,6 +19,13 @@ config :quiz_project,
   google_oauth_redirect_uri: "http://localhost:4002/settings/google/callback",
   google_calendar_webhook_url: "http://localhost:4002/api/google/calendar/webhook"
 
+# Credenciais falsas pra exercitar o fluxo OAuth do Notion nos testes
+# (chamadas reais são sempre stubadas via `Req.Test`, ver `:notion_req_options`).
+config :quiz_project,
+  notion_client_id: "test-notion-client-id",
+  notion_client_secret: "test-notion-client-secret",
+  notion_oauth_redirect_uri: "http://localhost:4002/settings/notion/callback"
+
 # Nos testes a IA é sempre o provider heurístico local
 config :quiz_project, :ai_provider, QuizProject.AI.Fake
 

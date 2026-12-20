@@ -369,13 +369,17 @@ defmodule QuizProjectWeb.Components.Book do
       data-nodes={Enum.join(@nodes, " ")}
       data-highlights={@highlights_json}
       class={["qreader-block", @covered? && "qreader-covered"]}
-    ><%!--
+    >
+      <%!--
       Sem quebra de linha entre a tag e o conteúdo de propósito: a
       indentação do template vira nó de texto de verdade no HTML (não é só
       estética do código), e esse texto solto conta como caractere para
       quem mede seleção — a marcação saía deslocada do começo real do
       parágrafo por causa da própria formatação deste arquivo.
-    --%>{render_body(assigns)}</div>
+    --%>{render_body(
+        assigns
+      )}
+    </div>
     """
   end
 

@@ -3,7 +3,7 @@ defmodule QuizProject.Accounts do
 
   require Ash.Query
 
-  alias QuizProject.Accounts.{ApiToken, GoogleCalendarConnection}
+  alias QuizProject.Accounts.{ApiToken, GoogleCalendarConnection, NotionConnection}
 
   @api_scopes ["quizzes:read", "quizzes:write", "quizzes:publish", "study:write", "store:write"]
 
@@ -15,6 +15,7 @@ defmodule QuizProject.Accounts do
 
     resource ApiToken
     resource GoogleCalendarConnection
+    resource NotionConnection
   end
 
   @doc "Emite um token de API. O valor puro é retornado somente nesta chamada."
@@ -195,6 +196,66 @@ defmodule QuizProject.Accounts do
   end
 
   def disconnect_google_calendar(_connection, _user), do: {:error, :unauthorized}
+
+  @doc "Busca a conexão do Notion do usuário, se existir."
+  def get_notion_connection(%{id: user_id}) do
+    NotionConnection
+    |> Ash.Query.filter(user_id == ^user_id)
+    |> Ash.read_one(authorize?: false)
+    |> case do
+      {:ok, nil} -> {:error, :not_found}
+      {:ok, connection} -> {:ok, connection}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc "Cria (ou recria) a conexão do usuário com o Notion."
+  def upsert_notion_connection(%{id: user_id}, attrs) do
+    case get_notion_connection(%{id: user_id}) do
+      {:ok, existing} -> Ash.destroy(existing, authorize?: false)
+      {:error, :not_found} -> :ok
+    end
+
+    NotionConnection
+    |> Ash.Changeset.for_create(:create, Map.put(attrs, :user_id, user_id), authorize?: false)
+    |> Ash.create()
+  end
+
+  @doc "Define/atualiza a página-pai sob a qual futuras exportações criarão subpáginas."
+  def update_notion_parent_page(%NotionConnection{} = connection, parent_page_id) do
+    connection
+    |> Ash.Changeset.for_update(:update_parent_page, %{parent_page_id: parent_page_id},
+      authorize?: false
+    )
+    |> Ash.update()
+  end
+
+  @doc "Registra que a conexão/página-pai foi validada com sucesso contra a API do Notion."
+  def record_notion_sync_success(%NotionConnection{} = connection) do
+    connection
+    |> Ash.Changeset.for_update(:record_sync_success, %{}, authorize?: false)
+    |> Ash.update()
+  end
+
+  @doc "Registra o último erro de validação/sincronização com o Notion, para exibir em Settings."
+  def record_notion_sync_error(%NotionConnection{} = connection, error) do
+    connection
+    |> Ash.Changeset.for_update(:record_sync_error, %{error: error}, authorize?: false)
+    |> Ash.update()
+  end
+
+  @doc "Desconecta o usuário do Notion (apaga só a conexão local)."
+  def disconnect_notion_connection(%NotionConnection{user_id: user_id} = connection, %{
+        id: user_id
+      }) do
+    case Ash.destroy(connection, authorize?: false) do
+      :ok -> {:ok, connection}
+      {:ok, _destroyed} -> {:ok, connection}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  def disconnect_notion_connection(_connection, _user), do: {:error, :unauthorized}
 
   defp hash_token(token) do
     :crypto.hash(:sha256, token)
