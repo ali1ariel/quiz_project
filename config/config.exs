@@ -61,7 +61,8 @@ config :quiz_project,
     QuizProject.AdaptiveStudy,
     QuizProject.Priorities,
     QuizProject.Store,
-    QuizProject.Clocks
+    QuizProject.Clocks,
+    QuizProject.Plans
   ],
   generators: [timestamp_type: :utc_datetime]
 

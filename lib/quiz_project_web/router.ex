@@ -115,8 +115,6 @@ defmodule QuizProjectWeb.Router do
     # autenticado, não sob o pipeline de /login e /register.
     get "/settings/google/connect", GoogleAuthController, :connect
     get "/settings/google/callback", GoogleAuthController, :callback
-    get "/settings/notion/connect", NotionAuthController, :connect
-    get "/settings/notion/callback", NotionAuthController, :callback
 
     live_session :authenticated,
       on_mount: [
@@ -173,6 +171,12 @@ defmodule QuizProjectWeb.Router do
       # Demo do contador sincronizado — fora da navbar de produto.
       live "/clocks", ClockDemoLive
       live "/clocks/:id", ClockDemoLive.Show
+
+      # Planos de cronômetros. `/new` antes de `/:id`.
+      live "/plans", PlansLive.Index
+      live "/plans/new", PlansLive.Form
+      live "/plans/:id", PlansLive.Show
+      live "/plans/:id/edit", PlansLive.Form
     end
   end
 
