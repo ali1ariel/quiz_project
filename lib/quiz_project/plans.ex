@@ -8,6 +8,7 @@ defmodule QuizProject.Plans do
   require Ash.Query
 
   alias QuizProject.Plans.Plan
+  alias QuizProject.Plans.Sounds
   alias QuizProject.Plans.Tree
 
   resources do
@@ -52,7 +53,18 @@ defmodule QuizProject.Plans do
     with :ok <- validate_name(name),
          :ok <- Tree.validate_for_save(tree) do
       {:ok,
-       %{name: name, description: if(description == "", do: nil, else: description), tree: tree}}
+       %{name: name, description: if(description == "", do: nil, else: description), tree: tree}
+       |> put_sounds(attrs)}
+    end
+  end
+
+  # Só toca em `sounds` quando o chamador o enviou: salvar nome/árvore não
+  # apaga o som de fim de plano. Só essa posição é do plano; as demais são
+  # campos dos próprios itens da árvore.
+  defp put_sounds(prepared, attrs) do
+    case fetch(attrs, :sounds) do
+      nil -> prepared
+      sounds -> Map.put(prepared, :sounds, sounds |> Sounds.sanitize() |> Map.take(["plan"]))
     end
   end
 

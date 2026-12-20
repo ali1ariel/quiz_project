@@ -8,7 +8,9 @@ defmodule QuizProjectWeb.PlansLive.MobileEditor do
 
   alias QuizProject.Plans.Tree
   import QuizProjectWeb.PlansLive.Components
-  import QuizProjectWeb.PlansLive.EditParts, only: [duration_input: 1, node_menu: 1, swatches: 1]
+
+  import QuizProjectWeb.PlansLive.EditParts,
+    only: [duration_input: 1, node_menu: 1, sound_field: 1, swatches: 1]
 
   attr :nodes, :list, required: true
   attr :collapsed, :any, required: true
@@ -289,6 +291,23 @@ defmodule QuizProjectWeb.PlansLive.MobileEditor do
             placeholder="Opcional"
             autocomplete="off"
             class="h-12 w-full rounded-xl border border-base-300 bg-base-100 px-3.5 text-base"
+          />
+        </div>
+
+        <div>
+          <p class="mb-1.5 text-sm font-semibold">Som ao terminar</p>
+          <.sound_field
+            id={@node["id"]}
+            name={"nodes[#{@node["id"]}][sound]"}
+            value={@node["sound"]}
+            label={
+              if(@node["kind"] == "block",
+                do: "Som ao terminar o bloco",
+                else: "Som ao terminar o cronômetro"
+              )
+            }
+            class="select h-12 w-full"
+            button_class="h-12 text-base px-4"
           />
         </div>
 

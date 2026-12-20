@@ -24,6 +24,25 @@ defmodule QuizProject.PlansTest do
     assert Tree.find(loaded.tree, "tabata")["children"] |> length() == 2
   end
 
+  test "sons: o plano guarda só o fim do plano e salvar sem sounds não o apaga" do
+    {:ok, plan} =
+      Plans.create_plan(@owner, %{
+        name: "Com sons",
+        tree: hiit_tree(),
+        sounds: %{"timer" => "bell", "block_9" => "bell", "plan" => "bell"}
+      })
+
+    assert plan.sounds == %{"plan" => "bell"}
+
+    {:ok, renamed} = Plans.update_plan(plan, %{name: "Renomeado", tree: hiit_tree()})
+    assert renamed.sounds == %{"plan" => "bell"}
+
+    {:ok, reset} =
+      Plans.update_plan(renamed, %{name: "Renomeado", tree: hiit_tree(), sounds: %{}})
+
+    assert reset.sounds == %{}
+  end
+
   test "atualiza nome, descrição e árvore" do
     {:ok, plan} = Plans.create_plan(@owner, %{name: "A", tree: hiit_tree()})
     tree = Tree.bump_repeat(plan.tree, "serie", 1)

@@ -7,6 +7,7 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
   use QuizProjectWeb, :live_view
 
   alias QuizProject.Clocks
+  alias QuizProject.Plans.Sounds
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -88,6 +89,8 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
             data-elapsed-ms={@snapshot.elapsed_ms}
             data-remaining-ms={@snapshot.remaining_ms || ""}
             data-duration-ms={@snapshot.duration_ms || ""}
+            data-alert-sound={Sounds.defaults()["timer"]}
+            data-countdown-sound={Sounds.countdown()}
             class="mt-4 font-mono text-6xl font-semibold tabular-nums tracking-tight sm:text-7xl"
           >
             {display_value(@snapshot)}
@@ -133,6 +136,7 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
         export default {
           mounted() {
             this.syncFromDataset()
+            window.QuizAlarm?.preload([this.alertSound, this.countdownSound])
             this.interval = setInterval(() => this.tick(), 250)
             this.onVisible = () => {
               if (document.visibilityState === "visible") this.tick()
@@ -155,24 +159,45 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
             this.baseRemaining = remaining === "" ? null : parseInt(remaining, 10)
             this.syncedAt = Date.now()
             this.notifiedFinish = this.status === "finished"
+            this.alertSound = this.el.dataset.alertSound
+            this.countdownSound = this.el.dataset.countdownSound
+            if (this.status !== "running") this.lastBeep = null
           },
           tick() {
             let elapsed = this.baseElapsed
             let remaining = this.baseRemaining
+            let overshoot = 0
 
             if (this.status === "running") {
               const delta = Math.max(0, Date.now() - this.syncedAt)
               elapsed = this.baseElapsed + delta
-              if (remaining !== null) remaining = Math.max(0, this.baseRemaining - delta)
+              if (remaining !== null) {
+                overshoot = Math.max(0, delta - this.baseRemaining)
+                remaining = Math.max(0, this.baseRemaining - delta)
+              }
             }
 
             const value = this.mode === "countdown" && remaining !== null ? remaining : elapsed
             this.el.textContent = this.format(value)
 
+            if (this.status === "running" && this.mode === "countdown") {
+              this.beepCountdown(remaining)
+            }
+
             if (this.status === "running" && this.mode === "countdown" && remaining === 0 && !this.notifiedFinish) {
               this.notifiedFinish = true
+              // Aba que volta de longe do fim (>2s) não toca um alerta atrasado.
+              if (overshoot <= 2000) window.QuizAlarm?.play(this.alertSound)
               this.pushEvent("sync_clock", {})
             }
+          },
+          // Um bip por segundo nos 3 últimos: ao entrar em 3s, 2s e 1s restantes.
+          beepCountdown(remaining) {
+            if (remaining <= 0 || remaining > 3000) return
+            const second = Math.ceil(remaining / 1000)
+            if (second === this.lastBeep) return
+            this.lastBeep = second
+            window.QuizAlarm?.play(this.countdownSound)
           },
           format(ms) {
             const total = Math.max(0, Math.floor(ms / 1000))

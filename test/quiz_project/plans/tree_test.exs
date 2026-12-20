@@ -133,6 +133,21 @@ defmodule QuizProject.Plans.TreeTest do
     assert foco["description"] == nil
   end
 
+  test "som do item: validado e, ao sanitizar, descartado se desconhecido" do
+    ok = Tree.put_field(hiit_tree(), "foco", "sound", "bell")
+    assert Tree.validate(ok) == :ok
+    assert Tree.find(Tree.sanitize(ok), "foco")["sound"] == "bell"
+
+    ruim = Tree.put_field(hiit_tree(), "foco", "sound", "inexistente")
+    assert Tree.validate(ruim) == {:error, :invalid_sound}
+    refute Map.has_key?(Tree.find(Tree.sanitize(ruim), "foco"), "sound")
+
+    # nil (voltou ao padrão) é válido e some ao salvar.
+    padrao = Tree.put_field(hiit_tree(), "serie", "sound", nil)
+    assert Tree.validate(padrao) == :ok
+    refute Map.has_key?(Tree.find(Tree.sanitize(padrao), "serie"), "sound")
+  end
+
   describe "Duration" do
     test "interpreta segundos, m:ss e h:mm:ss" do
       assert Duration.parse("40") == {:ok, 40_000}

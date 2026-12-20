@@ -4,6 +4,7 @@ defmodule QuizProject.Plans.FlattenTest do
   import QuizProject.PlanFixtures
 
   alias QuizProject.Plans.Flatten
+  alias QuizProject.Plans.Tree
   alias QuizProject.Plans.TimelineViews
 
   setup do
@@ -28,6 +29,73 @@ defmodule QuizProject.Plans.FlattenTest do
 
     assert [%{name: "Série", iteration: 3, repeat: 5}, %{name: "Tabata", iteration: 1, repeat: 1}] =
              third.path
+  end
+
+  test "alerta: o nível mais alto que termina na etapa; só o último vira fim de plano", %{
+    flat: flat
+  } do
+    alerts = Enum.map(flat.steps, & &1.alert)
+
+    # Foco não fecha nada; Pausa fecha Tabata e a volta da Série (a Série, mais
+    # externa, vence); Descanso fecha o plano.
+    assert Enum.take(alerts, 4) == ["timer", "block_1", "timer", "block_1"]
+    assert Enum.at(alerts, 9) == "block_1"
+    assert List.last(alerts) == "plan"
+    assert Enum.count(alerts, &(&1 == "block_1")) == 5
+  end
+
+  test "alert_sound: o som do item que fechou, nil quando não há escolha", %{flat: _flat} do
+    tree =
+      hiit_tree()
+      |> Tree.put_field("pausa", "sound", "bell")
+      |> Tree.put_field("serie", "sound", "happy-bells")
+
+    sounds = tree |> Flatten.run() |> Map.fetch!(:steps) |> Enum.map(&{&1.alert, &1.alert_sound})
+
+    # Foco: sem som (padrão); Pausa fecha Tabata e a volta da Série, mais externa,
+    # que tem o som dela; Descanso fecha o plano (som vem do plano).
+    assert Enum.take(sounds, 4) == [
+             {"timer", nil},
+             {"block_1", "happy-bells"},
+             {"timer", nil},
+             {"block_1", "happy-bells"}
+           ]
+
+    assert List.last(sounds) == {"plan", nil}
+
+    # Sem fechar bloco nenhum, o som do cronômetro vale.
+    solo = [
+      Tree.new_timer(%{"id" => "a", "duration_ms" => 1_000, "sound" => "bell"}),
+      Tree.new_timer(%{"id" => "b", "duration_ms" => 1_000})
+    ]
+
+    assert [{"timer", "bell"}, {"plan", nil}] ==
+             solo |> Flatten.run() |> Map.fetch!(:steps) |> Enum.map(&{&1.alert, &1.alert_sound})
+  end
+
+  test "alerta: bloco aninhado que fecha sozinho usa a profundidade dele" do
+    inner =
+      QuizProject.Plans.Tree.new_block(%{
+        "id" => "inner",
+        "name" => "Interno",
+        "repeat" => 2,
+        "children" => [
+          QuizProject.Plans.Tree.new_timer(%{"id" => "t", "name" => "T", "duration_ms" => 1_000})
+        ]
+      })
+
+    outer =
+      QuizProject.Plans.Tree.new_block(%{
+        "id" => "outer",
+        "name" => "Externo",
+        "children" => [inner]
+      })
+
+    tail = QuizProject.Plans.Tree.new_timer(%{"id" => "z", "name" => "Z", "duration_ms" => 1_000})
+
+    # volta 1 do interno fecha o interno (nível 2); a volta 2 fecha o externo (nível 1).
+    assert Enum.map(Flatten.run([outer, tail]).steps, & &1.alert) ==
+             ["block_2", "block_1", "plan"]
   end
 
   test "visão por atividades: um segmento por cronômetro, na cor dele", %{flat: flat} do

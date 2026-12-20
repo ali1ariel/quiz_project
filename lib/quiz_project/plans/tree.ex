@@ -12,6 +12,7 @@ defmodule QuizProject.Plans.Tree do
   """
 
   alias QuizProject.Plans.Palette
+  alias QuizProject.Plans.Sounds
 
   @max_repeat 99
   @max_depth 5
@@ -241,7 +242,8 @@ defmodule QuizProject.Plans.Tree do
              is_binary(node["name"]) and String.length(node["name"]) <= @max_name,
              :name_too_long
            ),
-         :ok <- check(description_ok?(node["description"]), :description_too_long) do
+         :ok <- check(description_ok?(node["description"]), :description_too_long),
+         :ok <- check(sound_ok?(node["sound"]), :invalid_sound) do
       check(
         is_integer(node["duration_ms"]) and node["duration_ms"] >= @min_duration_ms and
           node["duration_ms"] <= @max_duration_ms,
@@ -260,6 +262,7 @@ defmodule QuizProject.Plans.Tree do
              :name_too_long
            ),
          :ok <- check(description_ok?(node["description"]), :description_too_long),
+         :ok <- check(sound_ok?(node["sound"]), :invalid_sound),
          :ok <-
            check(is_integer(node["repeat"]) and node["repeat"] in 1..@max_repeat, :invalid_repeat),
          :ok <- check(is_list(node["children"]), :invalid_tree) do
@@ -283,6 +286,9 @@ defmodule QuizProject.Plans.Tree do
     end)
   end
 
+  defp sound_ok?(nil), do: true
+  defp sound_ok?(sound), do: is_binary(sound) and Sounds.valid?(sound)
+
   defp description_ok?(nil), do: true
   defp description_ok?(text), do: is_binary(text) and String.length(text) <= @max_description
 
@@ -305,6 +311,7 @@ defmodule QuizProject.Plans.Tree do
       "repeat" => node["repeat"],
       "children" => sanitize(node["children"])
     }
+    |> put_sound(node["sound"])
   end
 
   defp sanitize_node(%{"kind" => "timer"} = node) do
@@ -317,10 +324,17 @@ defmodule QuizProject.Plans.Tree do
       "duration_ms" => node["duration_ms"]
     }
 
+    base = put_sound(base, node["sound"])
+
     if Map.has_key?(node, "mode"), do: Map.put(base, "mode", node["mode"]), else: base
   end
 
   defp sanitize_node(other), do: other
+
+  # Som escolhido para o fim do item; ausente (ou desconhecido) = padrão da posição.
+  defp put_sound(map, sound) do
+    if is_binary(sound) and Sounds.valid?(sound), do: Map.put(map, "sound", sound), else: map
+  end
 
   defp clean(text) when is_binary(text) do
     case String.trim(text) do

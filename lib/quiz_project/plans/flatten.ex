@@ -5,6 +5,7 @@ defmodule QuizProject.Plans.Flatten do
   que vai tocar.
   """
 
+  alias QuizProject.Plans.Sounds
   alias QuizProject.Plans.Tree
 
   @doc """
@@ -19,8 +20,42 @@ defmodule QuizProject.Plans.Flatten do
       |> Enum.reverse()
       |> Enum.with_index()
       |> Enum.map(fn {step, index} -> Map.put(step, :index, index) end)
+      |> put_alerts()
 
     %{steps: steps, total_ms: total}
+  end
+
+  # Cada etapa ganha `alert`: a posição de som (`QuizProject.Plans.Sounds`) do
+  # nível mais alto que termina nela. Fim de plano vence fim de bloco, e o bloco
+  # mais externo vence o mais interno; cada volta de um bloco repetido conta
+  # como um fim de bloco. Sem nada além dela, sobra o cronômetro.
+  defp put_alerts(steps) do
+    nexts = Enum.drop(steps, 1) ++ [nil]
+
+    Enum.zip_with(steps, nexts, fn step, next ->
+      slot = alert(step, next)
+      step |> Map.put(:alert, slot) |> Map.put(:alert_sound, alert_sound(step, slot))
+    end)
+  end
+
+  # Som escolhido no item que fechou (nil = padrão da posição; o fim do plano
+  # vem do plano, ver `QuizProject.Plans.Sounds.for_step/2`).
+  defp alert_sound(step, "timer"), do: step.sound
+  defp alert_sound(_step, "plan"), do: nil
+
+  defp alert_sound(step, "block_" <> depth),
+    do: step.path |> Enum.at(String.to_integer(depth) - 1) |> Map.fetch!(:sound)
+
+  defp alert(_step, nil), do: "plan"
+
+  defp alert(%{path: path}, %{path: next_path}) do
+    keys = Enum.map(path, &{&1.id, &1.iteration})
+    next_keys = Enum.map(next_path, &{&1.id, &1.iteration})
+
+    # Quantos blocos (do mais externo) continuam abertos na próxima etapa.
+    open = keys |> Enum.zip(next_keys) |> Enum.take_while(fn {a, b} -> a == b end) |> length()
+
+    if open < length(keys), do: Sounds.block_slot(open + 1), else: "timer"
   end
 
   defp walk(nodes, path, acc, offset) do
@@ -32,6 +67,7 @@ defmodule QuizProject.Plans.Flatten do
           description: node["description"],
           color: node["color"],
           duration_ms: node["duration_ms"],
+          sound: node["sound"],
           starts_at_ms: at,
           path: path
         }
@@ -44,6 +80,7 @@ defmodule QuizProject.Plans.Flatten do
             id: block["id"],
             name: block["name"],
             color: block["color"],
+            sound: block["sound"],
             repeat: block["repeat"],
             iteration: iteration
           }

@@ -17,11 +17,11 @@ defmodule QuizProject.Plans.Plan do
     defaults [:read, :destroy]
 
     create :create do
-      accept [:owner_key, :name, :description, :tree]
+      accept [:owner_key, :name, :description, :tree, :sounds]
     end
 
     update :update do
-      accept [:name, :description, :tree]
+      accept [:name, :description, :tree, :sounds]
     end
   end
 
@@ -45,6 +45,12 @@ defmodule QuizProject.Plans.Plan do
     attribute :tree, {:array, :map} do
       allow_nil? false
       default []
+    end
+
+    # Escolhas de som por posição (`QuizProject.Plans.Sounds`); vazio = padrões.
+    attribute :sounds, :map do
+      allow_nil? false
+      default %{}
     end
 
     timestamps()

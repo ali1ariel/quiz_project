@@ -25,6 +25,7 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/quiz_project"
 import topbar from "../vendor/topbar"
 import Sortable from "../vendor/sortable"
+import {alarm} from "./alarm"
 
 // Exposto em `window` porque os hooks de drag-and-drop (`.SortableZone`, ver
 // `PrioritiesLive.Components.drop_zone/1`) são hooks colocados — vivem como
@@ -34,6 +35,10 @@ import Sortable from "../vendor/sortable"
 // relativo. `window.Sortable` é o único jeito de compartilhar essa
 // dependência com eles sem duplicar o vendor por hook.
 window.Sortable = Sortable
+
+// Pelo mesmo motivo: os hooks de cronômetro (`.ClockTicker`) tocam os alertas
+// por `window.QuizAlarm`.
+window.QuizAlarm = alarm
 
 const colorScheme = window.matchMedia("(prefers-color-scheme: dark)")
 const availableSkins = ["sobrio", "aurora", "classico"]

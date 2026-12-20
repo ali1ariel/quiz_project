@@ -3,14 +3,28 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
   use QuizProjectWeb, :html
 
   alias QuizProject.Plans.Palette
+  alias QuizProject.Plans.Sounds
   alias QuizProject.Plans.Tree
   import QuizProjectWeb.PlansLive.Components, only: [clock: 1]
 
   attr :parent, :string, required: true
 
+  attr :sound_value, :string,
+    default: nil,
+    doc: "som escolhido do bloco (parent) ou do plano (raiz); vazio = padrão"
+
   def add_buttons(assigns) do
+    assigns =
+      assign(assigns,
+        sound_id: if(assigns.parent == "", do: "plan", else: assigns.parent),
+        sound_name:
+          if(assigns.parent == "", do: "sounds[plan]", else: "nodes[#{assigns.parent}][sound]"),
+        sound_label:
+          if(assigns.parent == "", do: "Som ao fim do plano", else: "Som ao terminar o bloco")
+      )
+
     ~H"""
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <button
         id={"add-timer-#{if(@parent == "", do: "root", else: @parent)}"}
         type="button"
@@ -28,6 +42,65 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
         class="h-9 rounded-xl border border-dashed border-base-content/30 px-3.5 text-sm font-semibold text-primary transition hover:border-primary"
       >
         + bloco
+      </button>
+      <span class="flex-1"></span>
+      <.sound_toggle
+        id={@sound_id}
+        name={@sound_name}
+        value={@sound_value}
+        label={@sound_label}
+      />
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true, doc: "id do nó, ou \"plan\""
+  attr :name, :string, required: true
+  attr :value, :string, default: nil
+  attr :label, :string, required: true
+
+  @doc """
+  Ícone de som que, ao clicar, abre ali mesmo o seletor e o botão de ouvir
+  (só visual: `JS.toggle`, sem ida ao servidor). Aberto, o botão fica preenchido
+  (`aria-expanded`); fechado, o ícone fica na cor de destaque quando há um som
+  escolhido.
+  """
+  def sound_toggle(assigns) do
+    assigns = assign(assigns, :custom?, assigns.value not in [nil, ""])
+
+    ~H"""
+    <div class="flex items-center gap-2">
+      <%!-- -mb-2 cancela o mb-2 embutido no select e no botão de ouvir: aberta, a
+           caixa não pode ser mais alta que a linha, senão tudo desce ao abrir --%>
+      <div id={"sound-box-#{@id}"} class="-mb-2 hidden items-center gap-2">
+        <span class="text-sm font-semibold opacity-80">Som</span>
+        <.sound_field
+          id={@id}
+          name={@name}
+          value={@value}
+          label={@label}
+          class="select select-sm w-48 max-w-full"
+        />
+      </div>
+      <button
+        id={"sound-toggle-#{@id}"}
+        type="button"
+        phx-click={
+          JS.toggle(to: "#sound-box-#{@id}", display: "flex")
+          |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+        }
+        aria-label={@label}
+        aria-expanded="false"
+        aria-controls={"sound-box-#{@id}"}
+        title={@label}
+        class={[
+          "grid size-9 shrink-0 place-items-center rounded-lg transition hover:bg-base-200",
+          "aria-expanded:bg-primary aria-expanded:text-primary-content aria-expanded:opacity-100",
+          "aria-expanded:hover:bg-primary",
+          if(@custom?, do: "text-primary", else: "opacity-70 hover:opacity-100")
+        ]}
+      >
+        <.icon name="hero-speaker-wave" class="size-5" />
       </button>
     </div>
     """
@@ -85,6 +158,51 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
     """
   end
 
+  attr :id, :string, required: true, doc: "id do nó, ou \"plan\" para o fim do plano"
+  attr :name, :string, required: true
+  attr :value, :string, default: nil, doc: "som escolhido; vazio = padrão da posição"
+  attr :label, :string, required: true
+  attr :class, :string, default: "select select-sm w-full"
+  attr :button_class, :string, default: "h-8 text-sm"
+
+  @doc """
+  Seletor de som de alerta com botão de ouvir. O tocar passa pelo servidor
+  (`preview_sound`), que sabe o padrão da posição quando nada foi escolhido.
+  """
+  def sound_field(assigns) do
+    assigns = assign(assigns, :options, Enum.map(Sounds.catalog(), &{&1.label, &1.id}))
+
+    ~H"""
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+      <div class="min-w-0 flex-1">
+        <.input
+          id={"sound-#{@id}"}
+          name={@name}
+          type="select"
+          value={@value}
+          prompt="Padrão"
+          options={@options}
+          aria-label={@label}
+          class={@class}
+        />
+      </div>
+      <button
+        id={"sound-play-#{@id}"}
+        type="button"
+        phx-click="preview_sound"
+        phx-value-id={@id}
+        aria-label={"Ouvir: #{@label}"}
+        class={[
+          "mb-2 inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-base-300 px-3 font-semibold transition hover:border-primary hover:text-primary",
+          @button_class
+        ]}
+      >
+        <.icon name="hero-speaker-wave" class="size-4" /> Ouvir
+      </button>
+    </div>
+    """
+  end
+
   attr :node, :map, required: true
   attr :drafts, :map, required: true
   attr :colors, :list, required: true
@@ -132,6 +250,12 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
       <span class="mr-1 text-sm font-semibold opacity-80">Cor</span>
       <.swatches id={@node["id"]} current={@node["color"]} colors={@colors} />
       <span class="flex-1"></span>
+      <.sound_toggle
+        id={@node["id"]}
+        name={"nodes[#{@node["id"]}][sound]"}
+        value={@node["sound"]}
+        label="Som ao terminar o cronômetro"
+      />
       <button
         id={"editor-remove-#{@node["id"]}"}
         type="button"

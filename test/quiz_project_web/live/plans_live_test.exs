@@ -182,6 +182,124 @@ defmodule QuizProjectWeb.PlansLiveTest do
     end
   end
 
+  describe "sons de alerta" do
+    defp plan_saved(plan), do: elem(Plans.get_plan(plan.id), 1)
+
+    test "cronômetro selecionado tem o seletor; escolher e salvar grava no próprio nó", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      refute has_element?(view, "#sound-foco")
+      view |> element("#select-foco") |> render_click()
+
+      # Ícone de som ao lado de Remover/Pronto; o seletor abre ali (JS.toggle).
+      assert has_element?(view, ~s(#node-foco #sound-toggle-foco[aria-expanded="false"]))
+      assert has_element?(view, "#node-foco #sound-box-foco #sound-foco")
+      assert has_element?(view, "#sound-box-foco #sound-play-foco")
+
+      view |> form("#plan-form", nodes: %{"foco" => %{"sound" => "bell"}}) |> render_change()
+      assert has_element?(view, ~s(#sound-foco option[selected][value="bell"]))
+
+      view |> form("#plan-form") |> render_submit()
+
+      tree = plan_saved(plan).tree
+      assert QuizProject.Plans.Tree.find(tree, "foco")["sound"] == "bell"
+      refute Map.has_key?(QuizProject.Plans.Tree.find(tree, "pausa"), "sound")
+    end
+
+    test "voltar para Padrão remove o som do nó", %{conn: conn, user: user} do
+      tree = QuizProject.Plans.Tree.put_field(hiit_tree(), "foco", "sound", "bell")
+      plan = plan_for(user, %{tree: tree})
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view |> element("#select-foco") |> render_click()
+      assert has_element?(view, ~s(#sound-foco option[selected][value="bell"]))
+
+      view |> form("#plan-form", nodes: %{"foco" => %{"sound" => ""}}) |> render_change()
+      view |> form("#plan-form") |> render_submit()
+
+      refute Map.has_key?(QuizProject.Plans.Tree.find(plan_saved(plan).tree, "foco"), "sound")
+    end
+
+    test "bloco tem o ícone de som na linha de adicionar e grava no próprio bloco", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      assert has_element?(view, "#node-serie #sound-toggle-serie")
+      assert has_element?(view, "#node-serie #sound-box-serie #sound-serie")
+      assert has_element?(view, "#node-tabata #sound-box-tabata #sound-tabata")
+      refute has_element?(view, "#menu-serie #sound-serie")
+
+      view
+      |> form("#plan-form", nodes: %{"serie" => %{"sound" => "happy-bells"}})
+      |> render_change()
+
+      view |> form("#plan-form") |> render_submit()
+
+      tree = plan_saved(plan).tree
+      assert QuizProject.Plans.Tree.find(tree, "serie")["sound"] == "happy-bells"
+      refute Map.has_key?(QuizProject.Plans.Tree.find(tree, "tabata"), "sound")
+    end
+
+    test "som do fim do plano fica na linha de adicionar da raiz e é guardado no plano", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      assert has_element?(view, "#plan-tree #sound-toggle-plan")
+      assert has_element?(view, "#plan-tree #sound-box-plan #sound-plan")
+      view |> form("#plan-form", sounds: %{"plan" => "bell"}) |> render_change()
+      view |> form("#plan-form") |> render_submit()
+
+      assert plan_saved(plan).sounds == %{"plan" => "bell"}
+    end
+
+    test "ouvir: escolhido, ou o padrão da posição na árvore", %{conn: conn, user: user} do
+      plan = plan_for(user, %{sounds: %{"plan" => "bell"}})
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view |> element("#sound-play-plan") |> render_click()
+      assert_push_event(view, "play_sound", %{id: "bell"})
+
+      # Série é o bloco de nível 1; Tabata, o de nível 2.
+      view |> element("#sound-play-serie") |> render_click()
+      assert_push_event(view, "play_sound", %{id: "uplifting-flute"})
+
+      view |> element("#sound-play-tabata") |> render_click()
+      assert_push_event(view, "play_sound", %{id: "clear-announce-tones"})
+
+      view |> element("#select-foco") |> render_click()
+      view |> element("#sound-play-foco") |> render_click()
+      assert_push_event(view, "play_sound", %{id: "software-interface-start"})
+
+      render_hook(view, "preview_sound", %{"id" => "inexistente"})
+      refute_push_event(view, "play_sound", _payload)
+    end
+
+    test "mobile: o som fica na tela cheia do item, sem seletor duplicado na árvore", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      render_hook(view, "viewport", %{"mobile" => true})
+
+      refute has_element?(view, "#plan-mobile #sound-serie")
+
+      view |> element("#open-foco") |> render_click()
+      assert has_element?(view, "#item-editor #sound-foco")
+      assert has_element?(view, "#item-editor #sound-play-foco")
+    end
+  end
+
   describe "duplicar" do
     test "bloco tem Duplicar no menu e a cópia leva os filhos", %{conn: conn, user: user} do
       plan = plan_for(user)
@@ -281,6 +399,66 @@ defmodule QuizProjectWeb.PlansLiveTest do
 
       assert_push_event(view, "draft_save", %{key: ^key, tree: tree})
       assert Enum.find(hd(tree)["children"], &(&1["id"] == "tabata"))["repeat"] == 2
+    end
+
+    test "o som do fim do plano vai no rascunho e volta ao restaurar", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view |> form("#plan-form", sounds: %{"plan" => "bell"}) |> render_change()
+      assert_push_event(view, "draft_save", %{sounds: %{"plan" => "bell"}})
+
+      # Recarga: a tela monta de novo e o navegador devolve o rascunho. Só o som
+      # difere do salvo, e isso já basta para restaurar.
+      {:ok, reloaded, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      tree = plan_saved(plan).tree
+
+      draft =
+        draft_for(plan.id, tree)
+        |> Map.merge(%{"name" => "HIIT curto", "sounds" => %{"plan" => "bell"}})
+
+      render_hook(reloaded, "restore_draft", draft)
+
+      assert has_element?(reloaded, "#draft-banner")
+      assert has_element?(reloaded, ~s(#sound-plan option[selected][value="bell"]))
+    end
+
+    test "rascunho sem a chave sounds (formato antigo) não apaga o som atual", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user, %{sounds: %{"plan" => "bell"}})
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      tree = [QuizProject.Plans.Tree.new_timer(%{"id" => "t1", "duration_ms" => 90_000})]
+
+      render_hook(view, "restore_draft", draft_for(plan.id, tree))
+
+      assert has_element?(view, "#draft-banner")
+      assert has_element?(view, ~s(#sound-plan option[selected][value="bell"]))
+    end
+
+    test "som inválido no rascunho é descartado e descartar volta ao som salvo", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user, %{sounds: %{"plan" => "bell"}})
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      tree = plan_saved(plan).tree
+
+      draft =
+        plan.id
+        |> draft_for(tree)
+        |> Map.merge(%{
+          "name" => "HIIT curto",
+          "sounds" => %{"plan" => "inexistente", "timer" => "bell"}
+        })
+
+      render_hook(view, "restore_draft", draft)
+      assert has_element?(view, "#draft-banner")
+      refute has_element?(view, "#sound-plan option[selected][value=bell]")
+
+      view |> element("#draft-discard") |> render_click()
+      assert has_element?(view, ~s(#sound-plan option[selected][value="bell"]))
     end
 
     test "restaura o rascunho ao montar do zero e mostra o aviso", %{conn: conn} do

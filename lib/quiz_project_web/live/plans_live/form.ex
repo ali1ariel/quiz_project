@@ -10,6 +10,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
   alias QuizProject.Plans
   alias QuizProject.Plans.Duration
   alias QuizProject.Plans.Palette
+  alias QuizProject.Plans.Sounds
   alias QuizProject.Plans.TimelineViews
   alias QuizProject.Plans.Tree
   import QuizProjectWeb.PlansLive.Components
@@ -42,6 +43,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
       name: name,
       description: description,
       nodes: nodes,
+      sounds: if(plan, do: plan.sounds, else: %{}),
       selected_id: nil,
       mobile?: false,
       draft_key: if(plan, do: plan.id, else: "new"),
@@ -72,6 +74,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
           |> Map.get("description", socket.assigns.description)
           |> String.slice(0, Tree.max_description())
       )
+      |> apply_sounds(params["sounds"])
       |> apply_node_fields(params["nodes"] || %{})
 
     {:noreply, socket}
@@ -81,7 +84,8 @@ defmodule QuizProjectWeb.PlansLive.Form do
     attrs = %{
       name: socket.assigns.name,
       description: socket.assigns.description,
-      tree: socket.assigns.nodes
+      tree: socket.assigns.nodes,
+      sounds: socket.assigns.sounds
     }
 
     result =
@@ -117,16 +121,23 @@ defmodule QuizProjectWeb.PlansLive.Form do
       |> to_string()
       |> String.slice(0, Tree.max_description())
 
+    # Rascunho de antes dos sons não tem a chave: nesse caso vale o som atual.
+    sounds =
+      if Map.has_key?(draft, "sounds"),
+        do: plan_sounds(draft["sounds"]),
+        else: socket.assigns.sounds
+
     with true <- key == socket.assigns.draft_key,
          true <- draft_fresh?(socket, at),
          :ok <- Tree.validate(nodes),
-         true <- {name, description, nodes} != current_state(socket) do
+         true <- {name, description, nodes, sounds} != current_state(socket) do
       {:noreply,
        socket
        |> assign(
          name: name,
          description: description,
          nodes: nodes,
+         sounds: sounds,
          selected_id: nil,
          draft_restored?: true
        )
@@ -139,7 +150,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
   def handle_event("restore_draft", _params, socket), do: {:noreply, socket}
 
   def handle_event("discard_draft", _params, socket) do
-    {name, description, nodes} = saved_state(socket)
+    {name, description, nodes, sounds} = saved_state(socket)
 
     {:noreply,
      socket
@@ -147,11 +158,32 @@ defmodule QuizProjectWeb.PlansLive.Form do
        name: name,
        description: description,
        nodes: nodes,
+       sounds: sounds,
        selected_id: nil,
        draft_restored?: false
      )
      |> put_timeline()
      |> push_event("draft_clear", %{key: socket.assigns.draft_key})}
+  end
+
+  # Toca no navegador o som do fim do plano ou o do item: o escolhido nele ou,
+  # sem escolha, o padrão da posição que ele ocupa na árvore.
+  def handle_event("preview_sound", %{"id" => "plan"}, socket) do
+    {:noreply,
+     push_event(socket, "play_sound", %{id: Sounds.resolve(socket.assigns.sounds)["plan"]})}
+  end
+
+  def handle_event("preview_sound", %{"id" => id}, socket) do
+    case Tree.ancestors(socket.assigns.nodes, id) do
+      [] ->
+        {:noreply, socket}
+
+      path ->
+        node = List.last(path)
+        slot = if node["kind"] == "block", do: Sounds.block_slot(length(path)), else: "timer"
+        sound = node["sound"] || Sounds.defaults()[slot]
+        {:noreply, push_event(socket, "play_sound", %{id: sound})}
+    end
   end
 
   def handle_event("set_view", %{"view" => key}, socket) do
@@ -233,28 +265,30 @@ defmodule QuizProjectWeb.PlansLive.Form do
   @draft_max_age_ms 7 * 24 * 3_600_000
 
   defp push_draft(socket) do
-    %{draft_key: key, name: name, description: description, nodes: nodes} = socket.assigns
+    %{draft_key: key, name: name, description: description, nodes: nodes, sounds: sounds} =
+      socket.assigns
 
     push_event(socket, "draft_save", %{
       key: key,
       name: name,
       description: description,
       tree: nodes,
+      sounds: sounds,
       at: System.system_time(:millisecond)
     })
   end
 
   defp current_state(socket) do
-    %{name: name, description: description, nodes: nodes} = socket.assigns
-    {name, description, nodes}
+    %{name: name, description: description, nodes: nodes, sounds: sounds} = socket.assigns
+    {name, description, nodes, sounds}
   end
 
-  defp saved_state(%{assigns: %{plan: nil}}), do: {"", "", []}
+  defp saved_state(%{assigns: %{plan: nil}}), do: {"", "", [], %{}}
 
   defp saved_state(%{assigns: %{plan: plan}}) do
     case Plans.get_plan(plan.id) do
-      {:ok, fresh} -> {fresh.name, fresh.description || "", fresh.tree}
-      _ -> {plan.name, plan.description || "", plan.tree}
+      {:ok, fresh} -> {fresh.name, fresh.description || "", fresh.tree, fresh.sounds}
+      _ -> {plan.name, plan.description || "", plan.tree, plan.sounds}
     end
   end
 
@@ -318,6 +352,9 @@ defmodule QuizProjectWeb.PlansLive.Form do
         {Tree.put_field(nodes, id, "description", String.slice(text, 0, Tree.max_description())),
          drafts}
 
+      {"sound", sound}, {nodes, drafts} ->
+        {Tree.put_field(nodes, id, "sound", if(sound == "", do: nil, else: sound)), drafts}
+
       {"duration", text}, {nodes, drafts} ->
         case Duration.parse(text) do
           {:ok, ms} -> {Tree.put_field(nodes, id, "duration_ms", ms), Map.delete(drafts, id)}
@@ -328,6 +365,14 @@ defmodule QuizProjectWeb.PlansLive.Form do
         acc
     end)
   end
+
+  # Do plano só o fim do plano (os demais sons são campos dos itens da árvore).
+  defp apply_sounds(socket, params) when is_map(params),
+    do: assign(socket, sounds: plan_sounds(params))
+
+  defp apply_sounds(socket, _params), do: socket
+
+  defp plan_sounds(params), do: params |> Sounds.sanitize() |> Map.take(["plan"])
 
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(id), do: id
@@ -343,6 +388,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
   defp error_message(:too_long), do: "O plano passou do limite de 24 horas."
   defp error_message(:invalid_duration), do: "Duração inválida (entre 1 segundo e 24 horas)."
   defp error_message(:invalid_color), do: "Cor inválida."
+  defp error_message(:invalid_sound), do: "Som inválido."
   defp error_message(:name_too_long), do: "Nome longo demais."
   defp error_message(_), do: "Não foi possível salvar o plano."
 
@@ -450,7 +496,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
               drafts={@duration_drafts}
               colors={@colors}
             />
-            <.add_buttons parent="" />
+            <.add_buttons parent="" sound_value={@sounds["plan"]} />
           </div>
 
           <.mobile_tree :if={@mobile?} nodes={@nodes} collapsed={@collapsed} colors={@colors} />
@@ -476,6 +522,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
                 this.handleEvent("draft_save", (draft) => {
                   try { localStorage.setItem(storageKey(draft.key), JSON.stringify(draft)) } catch (_) {}
                 })
+                this.handleEvent("play_sound", ({id}) => window.QuizAlarm?.play(id))
                 this.handleEvent("draft_clear", ({key}) => {
                   try { localStorage.removeItem(storageKey(key)) } catch (_) {}
                 })
@@ -596,7 +643,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
           drafts={@drafts}
           colors={@colors}
         />
-        <.add_buttons parent={@node["id"]} />
+        <.add_buttons parent={@node["id"]} sound_value={@node["sound"]} />
       </div>
       <div :if={!@open?} class="pb-3"></div>
     </div>
