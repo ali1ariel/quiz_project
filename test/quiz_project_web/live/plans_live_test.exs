@@ -182,6 +182,369 @@ defmodule QuizProjectWeb.PlansLiveTest do
     end
   end
 
+  describe "template" do
+    defp template_for(user, attrs \\ %{}),
+      do: plan_for(user, Map.merge(%{name: "Modelo", template: true}, attrs))
+
+    test "na tela de novo plano há Salvar como template; ao editar, não", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, view, _html} = live(conn, ~p"/plans/new")
+      assert has_element?(view, "#plan-save-template")
+      assert has_element?(view, "#plan-save")
+
+      plan = plan_for(user)
+      {:ok, edit_view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      refute has_element?(edit_view, "#plan-save-template")
+    end
+
+    test "salvar como template cria o plano como template e abre sem Editar nem Executar", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, view, _html} = live(conn, ~p"/plans/new")
+      view |> element("#add-timer-root") |> render_click()
+      view |> form("#plan-form", plan: %{name: "Meu modelo"}) |> render_change()
+
+      assert {:ok, show, _html} =
+               view |> element("#plan-save-template") |> render_click() |> follow_redirect(conn)
+
+      assert has_element?(show, "#plan-title", "Meu modelo")
+      assert has_element?(show, "#plan-template-badge")
+      refute has_element?(show, "#plan-edit")
+      refute has_element?(show, "#plan-run")
+
+      assert [%{name: "Meu modelo", template: true}] = Plans.list_plans("user:#{user.id}")
+    end
+
+    test "salvar como template sem nome dá erro e não cria nada", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/plans/new")
+      view |> element("#add-timer-root") |> render_click()
+      view |> element("#plan-save-template") |> render_click()
+
+      assert has_element?(view, "#flash-error")
+      assert Plans.list_plans("user:#{user.id}") == []
+    end
+
+    test "a tela de edição de um template redireciona para a visualização", %{
+      conn: conn,
+      user: user
+    } do
+      plan = template_for(user)
+
+      assert {:error, {:live_redirect, %{to: to, flash: flash}}} =
+               live(conn, ~p"/plans/#{plan.id}/edit")
+
+      assert to == "/plans/#{plan.id}"
+      assert flash["error"] =~ "template"
+    end
+
+    test "o evento de salvar como template numa edição é ignorado", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      render_hook(view, "save_template", %{})
+
+      assert [only] = Plans.list_plans("user:#{user.id}")
+      assert only.id == plan.id and only.template == false
+    end
+
+    test "a lista marca o template", %{conn: conn, user: user} do
+      template_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      assert has_element?(view, "#plans", "Template")
+    end
+  end
+
+  describe "novo plano a partir de um template (?from=)" do
+    defp from_path(template), do: ~p"/plans/new?from=#{template.id}"
+
+    defp template_with(user, attrs \\ %{}),
+      do: plan_for(user, Map.merge(%{name: "Modelo", template: true}, attrs))
+
+    test "abre a tela de plano novo preenchida com a cópia, com o nome \"- Copia 1\"", %{
+      conn: conn,
+      user: user
+    } do
+      template =
+        template_with(user, %{description: "Descrição do modelo", sounds: %{"plan" => "bell"}})
+
+      {:ok, view, _html} = live(conn, from_path(template))
+
+      assert has_element?(view, "#plan-name[value='Modelo - Copia 1']")
+      assert has_element?(view, "#plan-description[value='Descrição do modelo']")
+      assert has_element?(view, "#node-serie")
+      assert has_element?(view, ~s(#sound-plan option[selected][value="bell"]))
+      # É tela de plano novo: oferece as duas gravações e nunca a de plano editado.
+      assert has_element?(view, "#plan-save")
+      assert has_element?(view, "#plan-save-template")
+      refute has_element?(view, "#plan-save-copy")
+    end
+
+    test "tem rascunho próprio: a chave não é a do plano em branco", %{conn: conn, user: user} do
+      template = template_with(user)
+
+      {:ok, from_view, _html} = live(conn, from_path(template))
+      assert has_element?(from_view, "#plan-edit[data-draft-key='new-from-#{template.id}']")
+
+      {:ok, blank_view, _html} = live(conn, ~p"/plans/new")
+      assert has_element?(blank_view, "#plan-edit[data-draft-key='new']")
+    end
+
+    test "rascunho do plano em branco (chave new) não sobrescreve a cópia do template", %{
+      conn: conn,
+      user: user
+    } do
+      template = template_with(user)
+      {:ok, view, _html} = live(conn, from_path(template))
+
+      stale = [QuizProject.Plans.Tree.new_timer(%{"id" => "velho", "duration_ms" => 90_000})]
+
+      render_hook(view, "restore_draft", %{
+        "key" => "new",
+        "name" => "Rascunho em branco",
+        "description" => "",
+        "tree" => stale,
+        "at" => System.system_time(:millisecond) + 5_000
+      })
+
+      refute has_element?(view, "#draft-banner")
+      refute has_element?(view, "#node-velho")
+      assert has_element?(view, "#plan-name[value='Modelo - Copia 1']")
+
+      # O rascunho com a chave certa volta normalmente.
+      render_hook(view, "restore_draft", %{
+        "key" => "new-from-#{template.id}",
+        "name" => "Modelo - Copia 1",
+        "description" => "",
+        "tree" => stale,
+        "at" => System.system_time(:millisecond) + 5_000
+      })
+
+      assert has_element?(view, "#draft-banner")
+      assert has_element?(view, "#node-velho")
+    end
+
+    test "Salvar plano cria um plano comum e o template fica intacto", %{conn: conn, user: user} do
+      template = template_with(user)
+      {:ok, view, _html} = live(conn, from_path(template))
+
+      view |> element("#repeat-inc-serie") |> render_click()
+      {:ok, show, _html} = view |> form("#plan-form") |> render_submit() |> follow_redirect(conn)
+
+      refute has_element?(show, "#plan-template-badge")
+      assert has_element?(show, "#plan-title", "Modelo - Copia 1")
+
+      novo = Enum.find(Plans.list_plans("user:#{user.id}"), &(&1.id != template.id))
+      assert novo.template == false
+      assert QuizProject.Plans.Tree.find(novo.tree, "serie")["repeat"] == 6
+
+      original = plan_saved(template)
+      assert original.template and original.name == "Modelo"
+      assert QuizProject.Plans.Tree.find(original.tree, "serie")["repeat"] == 5
+    end
+
+    test "editar um template: partir dele, modificar e salvar como template", %{
+      conn: conn,
+      user: user
+    } do
+      template = template_with(user, %{sounds: %{"plan" => "bell"}})
+      {:ok, view, _html} = live(conn, from_path(template))
+
+      view |> element("#repeat-inc-serie") |> render_click()
+
+      {:ok, show, _html} =
+        view |> element("#plan-save-template") |> render_click() |> follow_redirect(conn)
+
+      assert has_element?(show, "#plan-template-badge")
+      refute has_element?(show, "#plan-edit")
+
+      novo = Enum.find(Plans.list_plans("user:#{user.id}"), &(&1.id != template.id))
+      assert novo.template and novo.name == "Modelo - Copia 1"
+      assert novo.sounds == %{"plan" => "bell"}
+      assert QuizProject.Plans.Tree.find(novo.tree, "serie")["repeat"] == 6
+      assert plan_saved(template).name == "Modelo"
+    end
+
+    test "o nome da cópia só ganha - Copia x em caso de conflito", %{
+      conn: conn,
+      user: user
+    } do
+      template = template_with(user)
+
+      {:ok, view, _html} = live(conn, from_path(template))
+      view |> form("#plan-form", plan: %{name: "Outro nome"}) |> render_change()
+      view |> form("#plan-form") |> render_submit()
+
+      # Segunda cópia do mesmo template: o x é o menor número livre.
+      {:ok, view2, _html} = live(conn, from_path(template))
+      assert has_element?(view2, "#plan-name[value='Modelo - Copia 1']")
+      view2 |> form("#plan-form") |> render_submit()
+
+      {:ok, view3, _html} = live(conn, from_path(template))
+      assert has_element?(view3, "#plan-name[value='Modelo - Copia 2']")
+
+      names = "user:#{user.id}" |> Plans.list_plans() |> Enum.map(& &1.name) |> Enum.sort()
+      assert names == ["Modelo", "Modelo - Copia 1", "Outro nome"]
+    end
+
+    test "só abre a partir de template do próprio usuário", %{conn: conn, user: user} do
+      comum = plan_for(user)
+
+      assert {:error, {:live_redirect, %{to: "/plans", flash: flash}}} =
+               live(conn, from_path(comum))
+
+      assert flash["error"] =~ "Template"
+
+      {:ok, alheio} =
+        Plans.create_plan("user:outro", %{
+          name: "Alheio",
+          tree: hiit_tree(),
+          template: true
+        })
+
+      assert {:error, {:live_redirect, %{to: "/plans"}}} = live(conn, from_path(alheio))
+
+      assert {:error, {:live_redirect, %{to: "/plans"}}} =
+               live(conn, ~p"/plans/new?from=nao-existe")
+    end
+  end
+
+  describe "nome e descrição do template" do
+    test "são editáveis na visualização, e o resto continua intacto", %{conn: conn, user: user} do
+      template = template_with(user, %{sounds: %{"plan" => "bell"}})
+      {:ok, view, _html} = live(conn, ~p"/plans/#{template.id}")
+
+      refute has_element?(view, "#plan-details-form")
+      view |> element("#plan-details-edit") |> render_click()
+      assert has_element?(view, "#plan-details-form")
+
+      view
+      |> form("#plan-details-form", plan: %{name: "Modelo novo", description: "Nova descrição"})
+      |> render_submit()
+
+      assert has_element?(view, "#plan-title", "Modelo novo")
+      assert has_element?(view, "#plan-description", "Nova descrição")
+      refute has_element?(view, "#plan-details-form")
+      assert has_element?(view, "#plan-template-badge")
+
+      saved = plan_saved(template)
+      assert {saved.name, saved.description} == {"Modelo novo", "Nova descrição"}
+      assert saved.template
+      assert saved.sounds == %{"plan" => "bell"}
+      assert QuizProject.Plans.Tree.duration_ms(saved.tree) == 420_000
+    end
+
+    test "cancelar descarta, e nome em branco dá erro sem salvar", %{conn: conn, user: user} do
+      template = template_with(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{template.id}")
+
+      view |> element("#plan-details-edit") |> render_click()
+      view |> element("#plan-details-cancel") |> render_click()
+      refute has_element?(view, "#plan-details-form")
+
+      view |> element("#plan-details-edit") |> render_click()
+      view |> form("#plan-details-form", plan: %{name: "   "}) |> render_submit()
+
+      assert has_element?(view, "#flash-error")
+      assert has_element?(view, "#plan-details-form")
+      assert plan_saved(template).name == "Modelo"
+    end
+
+    test "plano comum não tem esse editor, e o evento forjado é ignorado", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}")
+
+      refute has_element?(view, "#plan-details-edit")
+      render_hook(view, "edit_details", %{})
+      render_hook(view, "save_details", %{"plan" => %{"name" => "Burlado"}})
+
+      refute has_element?(view, "#plan-details-form")
+      assert plan_saved(plan).name == "HIIT curto"
+    end
+  end
+
+  describe "salvar plano e criar plano editado" do
+    test "Salvar plano atualiza o plano aberto e não cria outro", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view |> form("#plan-form", plan: %{name: "Renomeado"}) |> render_change()
+
+      assert has_element?(view, "#plan-save[type=submit]")
+      {:ok, _show, _html} = view |> form("#plan-form") |> render_submit() |> follow_redirect(conn)
+
+      assert Plans.get_plan(plan.id) |> elem(1) |> Map.fetch!(:name) == "Renomeado"
+      assert [only] = Plans.list_plans("user:#{user.id}")
+      assert only.id == plan.id
+    end
+
+    test "Criar plano editado cria um novo e deixa o antigo como estava", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user, %{sounds: %{"plan" => "bell"}})
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view |> element("#repeat-inc-serie") |> render_click()
+      view |> form("#plan-form", plan: %{name: "HIIT longo"}) |> render_change()
+      view |> form("#plan-form", sounds: %{"plan" => "happy-bells"}) |> render_change()
+
+      assert {:ok, show, _html} =
+               view |> element("#plan-save-copy") |> render_click() |> follow_redirect(conn)
+
+      assert has_element?(show, "#plan-title", "HIIT longo")
+      assert_push_event(view, "draft_clear", %{key: _})
+
+      original = Plans.get_plan(plan.id) |> elem(1)
+      assert original.name == "HIIT curto"
+      assert QuizProject.Plans.Tree.find(original.tree, "serie")["repeat"] == 5
+      assert original.sounds == %{"plan" => "bell"}
+
+      assert [copy] = Enum.reject(Plans.list_plans("user:#{user.id}"), &(&1.id == plan.id))
+      assert copy.name == "HIIT longo"
+      assert QuizProject.Plans.Tree.find(copy.tree, "serie")["repeat"] == 6
+      assert copy.sounds == %{"plan" => "happy-bells"}
+    end
+
+    test "Criar plano editado sem trocar o nome conflita com o original e ganha - Copia 1", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view |> element("#repeat-inc-serie") |> render_click()
+      view |> element("#plan-save-copy") |> render_click()
+
+      assert ["HIIT curto", "HIIT curto - Copia 1"] ==
+               "user:#{user.id}" |> Plans.list_plans() |> Enum.map(& &1.name) |> Enum.sort()
+    end
+
+    test "Criar plano editado com erro não cria nada", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view |> form("#plan-form", plan: %{name: ""}) |> render_change()
+      view |> element("#plan-save-copy") |> render_click()
+
+      assert has_element?(view, "#flash-error")
+      assert [_only] = Plans.list_plans("user:#{user.id}")
+    end
+
+    test "no plano novo só existe Salvar plano", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/plans/new")
+
+      assert has_element?(view, "#plan-save")
+      refute has_element?(view, "#plan-save-copy")
+    end
+  end
+
   describe "sons de alerta" do
     defp plan_saved(plan), do: elem(Plans.get_plan(plan.id), 1)
 
@@ -208,6 +571,104 @@ defmodule QuizProjectWeb.PlansLiveTest do
       tree = plan_saved(plan).tree
       assert QuizProject.Plans.Tree.find(tree, "foco")["sound"] == "bell"
       refute Map.has_key?(QuizProject.Plans.Tree.find(tree, "pausa"), "sound")
+    end
+
+    test "sem som: grava none, desativa o Ouvir e não toca nada", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view |> element("#select-foco") |> render_click()
+      refute has_element?(view, "#sound-play-foco[disabled]")
+      assert has_element?(view, ~s(#sound-foco option[value="none"]), "Sem som")
+
+      view |> form("#plan-form", nodes: %{"foco" => %{"sound" => "none"}}) |> render_change()
+      assert has_element?(view, "#sound-play-foco[disabled]")
+
+      # Evento forjado, já que o botão está desativado.
+      render_hook(view, "preview_sound", %{"id" => "foco"})
+      refute_push_event(view, "play_sound", _payload)
+
+      view |> form("#plan-form") |> render_submit()
+      assert QuizProject.Plans.Tree.find(plan_saved(plan).tree, "foco")["sound"] == "none"
+
+      # Voltar a Padrão reativa o Ouvir.
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      view |> element("#select-foco") |> render_click()
+      assert has_element?(view, "#sound-play-foco[disabled]")
+      view |> form("#plan-form", nodes: %{"foco" => %{"sound" => ""}}) |> render_change()
+      refute has_element?(view, "#sound-play-foco[disabled]")
+    end
+
+    test "sem som também vale para bloco e para o fim do plano", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      view
+      |> form("#plan-form",
+        nodes: %{"serie" => %{"sound" => "none"}},
+        sounds: %{"plan" => "none"}
+      )
+      |> render_change()
+
+      assert has_element?(view, "#sound-play-serie[disabled]")
+      assert has_element?(view, "#sound-play-plan[disabled]")
+      refute has_element?(view, "#sound-play-tabata[disabled]")
+
+      view |> form("#plan-form") |> render_submit()
+
+      saved = plan_saved(plan)
+      assert QuizProject.Plans.Tree.find(saved.tree, "serie")["sound"] == "none"
+      assert saved.sounds == %{"plan" => "none"}
+    end
+
+    test "contagem: o botão do cronômetro liga e desliga o mudo, e só ele (bloco não tem)", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      refute has_element?(view, "#countdown-serie")
+
+      view |> element("#select-foco") |> render_click()
+      assert has_element?(view, ~s(#sound-box-foco #countdown-foco[aria-pressed="false"]))
+
+      # Ativa: só o quadrado com "123"; desativada: ganha o aro e a barra de proibido.
+      assert has_element?(view, "#countdown-foco svg rect")
+      refute has_element?(view, "#countdown-foco svg circle")
+
+      view |> element("#countdown-foco") |> render_click()
+      assert has_element?(view, ~s(#countdown-foco[aria-pressed="true"]))
+      assert has_element?(view, "#countdown-foco svg circle")
+      # O alerta de fim segue valendo: o Ouvir do cronômetro continua ativo.
+      refute has_element?(view, "#sound-play-foco[disabled]")
+
+      view |> form("#plan-form") |> render_submit()
+      tree = plan_saved(plan).tree
+      assert QuizProject.Plans.Tree.find(tree, "foco")["mute_countdown"] == true
+      refute Map.has_key?(QuizProject.Plans.Tree.find(tree, "pausa"), "mute_countdown")
+
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      view |> element("#select-foco") |> render_click()
+      assert has_element?(view, ~s(#countdown-foco[aria-pressed="true"]))
+      view |> element("#countdown-foco") |> render_click()
+      assert has_element?(view, ~s(#countdown-foco[aria-pressed="false"]))
+    end
+
+    test "mobile: o mudo da contagem fica na tela cheia do cronômetro, não do bloco", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      render_hook(view, "viewport", %{"mobile" => true})
+
+      view |> element("#open-serie") |> render_click()
+      refute has_element?(view, "#item-editor #countdown-serie")
+
+      view |> element("#editor-back") |> render_click()
+      view |> element("#open-foco") |> render_click()
+      assert has_element?(view, "#item-editor #countdown-foco")
     end
 
     test "voltar para Padrão remove o som do nó", %{conn: conn, user: user} do

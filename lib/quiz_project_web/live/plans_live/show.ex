@@ -21,6 +21,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
          page_title: plan.name,
          plan: plan,
          nodes: plan.tree,
+         editing_details?: false,
          selected_id: nil,
          view: TimelineViews.default(),
          views: TimelineViews.all(),
@@ -41,6 +42,33 @@ defmodule QuizProjectWeb.PlansLive.Show do
     {:noreply, socket |> assign(view: TimelineViews.fetch_or_default(key)) |> put_timeline()}
   end
 
+  # Nome e descrição são a única coisa que um template aceita mudar.
+  def handle_event("edit_details", _params, %{assigns: %{plan: %{template: true}}} = socket),
+    do: {:noreply, assign(socket, editing_details?: true)}
+
+  def handle_event("cancel_details", _params, socket),
+    do: {:noreply, assign(socket, editing_details?: false)}
+
+  def handle_event(
+        "save_details",
+        %{"plan" => params},
+        %{assigns: %{plan: %{template: true}}} = socket
+      ) do
+    case Plans.update_details(socket.assigns.plan, params) do
+      {:ok, plan} ->
+        {:noreply,
+         socket
+         |> assign(plan: plan, page_title: plan.name, editing_details?: false)
+         |> put_flash(:info, "Nome e descrição atualizados.")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, details_error(reason))}
+    end
+  end
+
+  def handle_event(event, _params, socket) when event in ["edit_details", "save_details"],
+    do: {:noreply, socket}
+
   def handle_event("toggle", %{"id" => id}, socket) do
     collapsed =
       if MapSet.member?(socket.assigns.collapsed, id),
@@ -49,6 +77,11 @@ defmodule QuizProjectWeb.PlansLive.Show do
 
     {:noreply, assign(socket, collapsed: collapsed)}
   end
+
+  defp details_error(:blank_name), do: "Dê um nome ao template."
+  defp details_error(:name_too_long), do: "Nome longo demais."
+  defp details_error(:description_too_long), do: "Descrição longa demais."
+  defp details_error(_), do: "Não foi possível salvar."
 
   @impl true
   def render(assigns) do
@@ -70,10 +103,72 @@ defmodule QuizProjectWeb.PlansLive.Show do
             </.link>
             <h1 id="plan-title" class="mt-1 text-2xl font-bold sm:text-3xl tracking-tight">
               {@plan.name}
+              <span
+                :if={@plan.template}
+                id="plan-template-badge"
+                title="Um template nunca pode ser editado nem executado; serve de modelo."
+                class="ml-2 inline-block rounded-full border border-base-300 bg-base-200 px-2.5 py-0.5 align-middle text-xs font-semibold uppercase tracking-wide opacity-80"
+              >
+                Template
+              </span>
             </h1>
             <p :if={@plan.description} id="plan-description" class="mt-1 text-sm opacity-70">
               {@plan.description}
             </p>
+            <button
+              :if={@plan.template and !@editing_details?}
+              id="plan-details-edit"
+              type="button"
+              phx-click="edit_details"
+              class="mt-2 text-sm font-semibold text-primary underline-offset-2 hover:underline"
+            >
+              Editar nome e descrição
+            </button>
+            <.form
+              :if={@plan.template and @editing_details?}
+              for={%{}}
+              as={:plan}
+              id="plan-details-form"
+              phx-submit="save_details"
+              class="mt-2 flex w-full max-w-xl flex-col gap-2"
+            >
+              <input
+                id="plan-details-name"
+                name="plan[name]"
+                value={@plan.name}
+                maxlength={QuizProject.Plans.Tree.max_name()}
+                aria-label="Nome do template"
+                autocomplete="off"
+                class="h-10 rounded-lg border border-base-300 bg-base-100 px-3 font-semibold"
+              />
+              <input
+                id="plan-details-description"
+                name="plan[description]"
+                value={@plan.description}
+                maxlength={QuizProject.Plans.Tree.max_description()}
+                placeholder="Descrição (opcional)"
+                aria-label="Descrição do template"
+                autocomplete="off"
+                class="h-10 rounded-lg border border-base-300 bg-base-100 px-3 text-sm"
+              />
+              <div class="flex gap-2">
+                <button
+                  id="plan-details-save"
+                  type="submit"
+                  class="h-9 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-content transition hover:opacity-90"
+                >
+                  Salvar
+                </button>
+                <button
+                  id="plan-details-cancel"
+                  type="button"
+                  phx-click="cancel_details"
+                  class="h-9 rounded-xl border border-base-300 px-4 text-sm font-semibold transition hover:bg-base-200"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </.form>
           </div>
           <div class="flex items-center gap-4">
             <div class="text-right">
@@ -83,6 +178,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
               </p>
             </div>
             <.link
+              :if={!@plan.template}
               id="plan-run"
               navigate={~p"/plans/#{@plan.id}/run"}
               class="inline-flex h-11 items-center gap-2 rounded-xl border border-primary px-5 text-sm font-semibold text-primary transition hover:bg-primary/10"
@@ -90,6 +186,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
               <.icon name="hero-play-solid" class="size-4" /> Executar
             </.link>
             <.link
+              :if={!@plan.template}
               id="plan-edit"
               navigate={~p"/plans/#{@plan.id}/edit"}
               class="inline-flex h-11 items-center rounded-xl bg-primary px-6 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"

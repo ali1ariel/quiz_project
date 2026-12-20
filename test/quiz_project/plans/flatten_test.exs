@@ -73,6 +73,14 @@ defmodule QuizProject.Plans.FlattenTest do
              solo |> Flatten.run() |> Map.fetch!(:steps) |> Enum.map(&{&1.alert, &1.alert_sound})
   end
 
+  test "a etapa informa se a contagem dos 3 últimos segundos está silenciada" do
+    tree = Tree.put_field(hiit_tree(), "foco", "mute_countdown", true)
+    steps = tree |> Flatten.run() |> Map.fetch!(:steps)
+
+    assert Enum.at(steps, 0).mute_countdown
+    refute Enum.at(steps, 1).mute_countdown
+  end
+
   test "alerta: bloco aninhado que fecha sozinho usa a profundidade dele" do
     inner =
       QuizProject.Plans.Tree.new_block(%{

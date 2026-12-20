@@ -24,6 +24,49 @@ defmodule QuizProject.ClocksTest do
     end
   end
 
+  describe "som do contador" do
+    test "o padrão gravado na coluna é o som de cronômetro dos planos e a contagem fica ativa" do
+      clock = countdown()
+
+      assert clock.sound == QuizProject.Plans.Sounds.defaults()["timer"]
+      assert clock.mute_countdown == false
+      assert {:ok, snapshot} = Clocks.snapshot(clock.id)
+      assert snapshot.sound == clock.sound
+      assert snapshot.mute_countdown == false
+    end
+
+    test "update_sounds muda só o que foi enviado e publica o snapshot novo" do
+      clock = countdown()
+      Clocks.subscribe(clock.id)
+
+      assert {:ok, %{sound: "bell", mute_countdown: false}} =
+               Clocks.update_sounds(clock.id, %{sound: "bell"})
+
+      assert_receive {:clock_updated, %{sound: "bell"}}
+
+      assert {:ok, %{sound: "bell", mute_countdown: true}} =
+               Clocks.update_sounds(clock.id, %{mute_countdown: true})
+
+      assert {:ok, %{sound: "none"}} = Clocks.update_sounds(clock.id, %{sound: "none"})
+
+      {:ok, reloaded} = Clocks.get_clock(clock.id)
+      assert {reloaded.sound, reloaded.mute_countdown} == {"none", true}
+    end
+
+    test "som desconhecido ou mudo que não é booleano são recusados e nada muda" do
+      clock = countdown()
+
+      assert {:error, :invalid_sound} = Clocks.update_sounds(clock.id, %{sound: "inexistente"})
+      assert {:error, :invalid_sound} = Clocks.update_sounds(clock.id, %{sound: nil})
+
+      assert {:error, :invalid_mute_countdown} =
+               Clocks.update_sounds(clock.id, %{mute_countdown: "sim"})
+
+      {:ok, reloaded} = Clocks.get_clock(clock.id)
+      assert {reloaded.sound, reloaded.mute_countdown} == {"software-interface-start", false}
+    end
+  end
+
   describe "play/pause/reset persistidos" do
     test "pause congela o snapshot e play retoma" do
       clock = countdown()

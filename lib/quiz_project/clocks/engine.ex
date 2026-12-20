@@ -155,7 +155,9 @@ defmodule QuizProject.Clocks.Engine do
       remaining_ms: remaining,
       server_now: now,
       running_since: running_since,
-      accumulated_ms: accumulated
+      accumulated_ms: accumulated,
+      sound: Map.get(clock, :sound),
+      mute_countdown: Map.get(clock, :mute_countdown, false)
     }
   end
 

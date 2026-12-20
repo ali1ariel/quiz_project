@@ -22,6 +22,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
   def mount(%{"id" => id}, _session, socket) do
     with {:ok, plan} <- Plans.get_plan(id),
          true <- plan.owner_key == "user:#{socket.assigns.current_user.id}",
+         false <- plan.template,
          %{steps: [_ | _] = steps, total_ms: total} <- Flatten.run(plan.tree),
          {:ok, snapshot} <- Run.current(plan, total) do
       if connected?(socket), do: Clocks.subscribe(snapshot.id)
@@ -42,6 +43,13 @@ defmodule QuizProjectWeb.PlansLive.Run do
        )
        |> put_snapshot(snapshot)}
     else
+      # `false <- plan.template` falha com `true`; a checagem de dono, com `false`.
+      true ->
+        {:ok,
+         socket
+         |> put_flash(:error, "Um template não pode ser executado: crie um plano a partir dele.")
+         |> push_navigate(to: ~p"/plans")}
+
       _ ->
         {:ok,
          socket
@@ -382,7 +390,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
       data-sound={to_string(@sound?)}
       data-wake={to_string(@wake?)}
       data-alert-sound={Sounds.for_step(@loc.step, @plan.sounds)}
-      data-countdown-sound={Sounds.countdown()}
+      data-countdown-sound={if(!@loc.step.mute_countdown, do: Sounds.countdown())}
       class="flex flex-wrap items-start gap-6"
     >
       <div class="flex min-w-0 flex-[999_1_34rem] flex-col gap-5">

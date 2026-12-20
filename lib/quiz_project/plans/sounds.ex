@@ -27,6 +27,11 @@ defmodule QuizProject.Plans.Sounds do
   ]
   @sound_ids Enum.map(@catalog, & &1.id)
 
+  # Escolha explícita de silêncio: a posição não toca nada (diferente de
+  # "padrão", que é não escolher). Não é um arquivo, então fica fora do catálogo.
+  @none "none"
+  @choices [@none | @sound_ids]
+
   # Bip da contagem regressiva (3 últimos segundos, um por segundo). Fica fora
   # do catálogo: não é um alerta de fim de etapa nem é escolhido pelo usuário.
   @countdown "correct-answer-tone"
@@ -47,20 +52,27 @@ defmodule QuizProject.Plans.Sounds do
   def catalog, do: @catalog
   def defaults, do: @defaults
   def countdown, do: @countdown
+  def none, do: @none
 
   @doc "Posição de alerta de um bloco na profundidade `depth` (1 a #{@max_depth})."
   def block_slot(depth) when depth in 1..@max_depth, do: "block_#{depth}"
 
-  @doc "O id está no catálogo?"
-  def valid?(id), do: id in @sound_ids
+  @doc "O id é um som do catálogo ou `none` (sem som)?"
+  def valid?(id), do: id in @choices
 
   @doc """
   Som que toca no fim de uma etapa de `QuizProject.Plans.Flatten`: o do item
   que fechou (cronômetro ou bloco) ou, sem escolha, o padrão da posição. O
-  fim do plano usa o som guardado no plano.
+  fim do plano usa o som guardado no plano. `nil` = silêncio (`none`).
   """
-  def for_step(%{alert: "plan"}, plan_sounds), do: resolve(plan_sounds)["plan"]
-  def for_step(%{alert: slot, alert_sound: sound}, _plan_sounds), do: sound || @defaults[slot]
+  def for_step(%{alert: "plan"}, plan_sounds), do: playable(resolve(plan_sounds)["plan"])
+
+  def for_step(%{alert: slot, alert_sound: sound}, _plan_sounds),
+    do: playable(sound || @defaults[slot])
+
+  @doc "Id do arquivo a tocar, ou `nil` quando a escolha é ficar em silêncio."
+  def playable(@none), do: nil
+  def playable(id), do: id
 
   @doc "Escolhas do plano completadas com o padrão."
   def resolve(chosen) when is_map(chosen), do: Map.merge(@defaults, sanitize(chosen))
@@ -72,7 +84,7 @@ defmodule QuizProject.Plans.Sounds do
         slot = to_string(slot),
         slot in @slots,
         is_binary(sound),
-        sound in @sound_ids,
+        sound in @choices,
         into: %{},
         do: {slot, sound}
   end

@@ -8,6 +8,7 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
 
   alias QuizProject.Clocks
   alias QuizProject.Plans.Sounds
+  import QuizProjectWeb.PlansLive.EditParts, only: [sound_toggle: 1]
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -36,6 +37,24 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
   def handle_event("play", _params, socket), do: command(socket, &Clocks.play/1)
   def handle_event("pause", _params, socket), do: command(socket, &Clocks.pause/1)
   def handle_event("reset", _params, socket), do: command(socket, &Clocks.reset/1)
+
+  # Só o dono muda o som. "" é o "Padrão" do seletor (volta ao som padrão de cronômetro).
+  def handle_event("update_sound", %{"clock" => %{"sound" => sound}}, socket) do
+    sound = if sound == "", do: Sounds.defaults()["timer"], else: sound
+    update_sounds(socket, %{sound: sound})
+  end
+
+  def handle_event("toggle_countdown", _params, socket) do
+    update_sounds(socket, %{mute_countdown: not socket.assigns.snapshot.mute_countdown})
+  end
+
+  # Quem toca é o navegador; o "Sem som" não manda nada.
+  def handle_event("preview_sound", _params, socket) do
+    case Sounds.playable(socket.assigns.snapshot.sound) do
+      nil -> {:noreply, socket}
+      id -> {:noreply, push_event(socket, "play_sound", %{id: id})}
+    end
+  end
 
   def handle_event("sync_clock", _params, socket) do
     case Clocks.snapshot(socket.assigns.snapshot.id) do
@@ -89,8 +108,8 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
             data-elapsed-ms={@snapshot.elapsed_ms}
             data-remaining-ms={@snapshot.remaining_ms || ""}
             data-duration-ms={@snapshot.duration_ms || ""}
-            data-alert-sound={Sounds.defaults()["timer"]}
-            data-countdown-sound={Sounds.countdown()}
+            data-alert-sound={Sounds.playable(@snapshot.sound)}
+            data-countdown-sound={if(!@snapshot.mute_countdown, do: Sounds.countdown())}
             class="mt-4 font-mono text-6xl font-semibold tabular-nums tracking-tight sm:text-7xl"
           >
             {display_value(@snapshot)}
@@ -125,6 +144,15 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
           >
             <.icon name="hero-arrow-path" class="size-5" /> Reset
           </button>
+          <.form for={%{}} as={:clock} id="clock-sound-form" phx-change="update_sound">
+            <.sound_toggle
+              id={@snapshot.id}
+              name="clock[sound]"
+              value={@snapshot.sound}
+              label="Som ao terminar"
+              countdown_muted={if(@snapshot.mode == :countdown, do: @snapshot.mute_countdown)}
+            />
+          </.form>
         </div>
 
         <p :if={!@owner?} id="clock-readonly" class="text-center text-sm opacity-60">
@@ -135,6 +163,7 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
       <script :type={Phoenix.LiveView.ColocatedHook} name=".ClockTicker">
         export default {
           mounted() {
+            this.handleEvent("play_sound", ({id}) => window.QuizAlarm?.play(id))
             this.syncFromDataset()
             window.QuizAlarm?.preload([this.alertSound, this.countdownSound])
             this.interval = setInterval(() => this.tick(), 250)
@@ -212,6 +241,8 @@ defmodule QuizProjectWeb.ClockDemoLive.Show do
     </Layouts.app>
     """
   end
+
+  defp update_sounds(socket, attrs), do: command(socket, &Clocks.update_sounds(&1, attrs))
 
   defp command(socket, fun) do
     if socket.assigns.owner? do

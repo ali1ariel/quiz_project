@@ -17,11 +17,18 @@ defmodule QuizProject.Plans.Plan do
     defaults [:read, :destroy]
 
     create :create do
-      accept [:owner_key, :name, :description, :tree, :sounds]
+      accept [:owner_key, :name, :description, :tree, :sounds, :template]
     end
 
+    # Só nome e descrição: é o que um template aceita mudar (árvore e sons, não).
+    update :update_details do
+      accept [:name, :description]
+    end
+
+    # `template` não entra aqui: a marca só se define na criação e nunca muda.
     update :update do
       accept [:name, :description, :tree, :sounds]
+      validate attribute_equals(:template, false), message: "template não pode ser editado"
     end
   end
 
@@ -51,6 +58,12 @@ defmodule QuizProject.Plans.Plan do
     attribute :sounds, :map do
       allow_nil? false
       default %{}
+    end
+
+    # Modelo: nasce assim e nunca é editável (nem tem como deixar de ser).
+    attribute :template, :boolean do
+      allow_nil? false
+      default false
     end
 
     timestamps()

@@ -26,6 +26,10 @@ defmodule QuizProject.Clocks.Clock do
     update :sync_state do
       accept [:status, :accumulated_ms, :running_since]
     end
+
+    update :set_sounds do
+      accept [:sound, :mute_countdown]
+    end
   end
 
   attributes do
@@ -58,6 +62,20 @@ defmodule QuizProject.Clocks.Clock do
     end
 
     attribute :running_since, :utc_datetime_usec
+
+    # Som ao fim do countdown (id de `QuizProject.Plans.Sounds`, ou "none") e mudo
+    # do bip dos 3 últimos segundos. O padrão fica gravado aqui, o mesmo som padrão
+    # de cronômetro dos planos (um teste confere), sem depender da regra de posição.
+    attribute :sound, :string do
+      allow_nil? false
+      default "software-interface-start"
+      constraints max_length: 64
+    end
+
+    attribute :mute_countdown, :boolean do
+      allow_nil? false
+      default false
+    end
 
     timestamps()
   end

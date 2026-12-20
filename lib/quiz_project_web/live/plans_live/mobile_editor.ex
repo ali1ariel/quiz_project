@@ -10,7 +10,7 @@ defmodule QuizProjectWeb.PlansLive.MobileEditor do
   import QuizProjectWeb.PlansLive.Components
 
   import QuizProjectWeb.PlansLive.EditParts,
-    only: [duration_input: 1, node_menu: 1, sound_field: 1, swatches: 1]
+    only: [countdown_button: 1, duration_input: 1, node_menu: 1, sound_field: 1, swatches: 1]
 
   attr :nodes, :list, required: true
   attr :collapsed, :any, required: true
@@ -296,19 +296,28 @@ defmodule QuizProjectWeb.PlansLive.MobileEditor do
 
         <div>
           <p class="mb-1.5 text-sm font-semibold">Som ao terminar</p>
-          <.sound_field
-            id={@node["id"]}
-            name={"nodes[#{@node["id"]}][sound]"}
-            value={@node["sound"]}
-            label={
-              if(@node["kind"] == "block",
-                do: "Som ao terminar o bloco",
-                else: "Som ao terminar o cronômetro"
-              )
-            }
-            class="select h-12 w-full"
-            button_class="h-12 text-base px-4"
-          />
+          <div class="flex items-center gap-2">
+            <.countdown_button
+              :if={@node["kind"] == "timer"}
+              id={@node["id"]}
+              muted?={@node["mute_countdown"] == true}
+              class="h-12 px-4"
+              icon_class="size-6"
+            />
+            <.sound_field
+              id={@node["id"]}
+              name={"nodes[#{@node["id"]}][sound]"}
+              value={@node["sound"]}
+              label={
+                if(@node["kind"] == "block",
+                  do: "Som ao terminar o bloco",
+                  else: "Som ao terminar o cronômetro"
+                )
+              }
+              class="select h-12 w-full"
+              button_class="h-12 text-base px-4"
+            />
+          </div>
         </div>
 
         <div>

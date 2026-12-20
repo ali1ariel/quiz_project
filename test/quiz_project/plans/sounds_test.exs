@@ -48,6 +48,20 @@ defmodule QuizProject.Plans.SoundsTest do
     assert Sounds.for_step(%{alert: "plan", alert_sound: nil}, %{}) == Sounds.defaults()["plan"]
   end
 
+  test "sem som: é escolha válida, fica fora do catálogo e silencia a posição" do
+    assert Sounds.valid?(Sounds.none())
+    refute Sounds.none() in Enum.map(Sounds.catalog(), & &1.id)
+    assert Sounds.sanitize(%{"plan" => Sounds.none()}) == %{"plan" => "none"}
+
+    # Silêncio no item vence o padrão da posição; no plano, vence o padrão do plano.
+    assert Sounds.for_step(%{alert: "timer", alert_sound: "none"}, %{}) == nil
+    assert Sounds.for_step(%{alert: "block_1", alert_sound: "none"}, %{}) == nil
+    assert Sounds.for_step(%{alert: "plan", alert_sound: nil}, %{"plan" => "none"}) == nil
+
+    assert Sounds.playable("none") == nil
+    assert Sounds.playable("bell") == "bell"
+  end
+
   test "block_slot só aceita profundidade de 1 a 5" do
     assert Sounds.block_slot(5) == "block_5"
     assert_raise FunctionClauseError, fn -> Sounds.block_slot(6) end

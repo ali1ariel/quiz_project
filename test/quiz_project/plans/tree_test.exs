@@ -142,10 +142,30 @@ defmodule QuizProject.Plans.TreeTest do
     assert Tree.validate(ruim) == {:error, :invalid_sound}
     refute Map.has_key?(Tree.find(Tree.sanitize(ruim), "foco"), "sound")
 
+    # "Sem som" é uma escolha explícita e precisa sobreviver ao salvar.
+    mudo = Tree.put_field(hiit_tree(), "foco", "sound", "none")
+    assert Tree.validate(mudo) == :ok
+    assert Tree.find(Tree.sanitize(mudo), "foco")["sound"] == "none"
+
     # nil (voltou ao padrão) é válido e some ao salvar.
     padrao = Tree.put_field(hiit_tree(), "serie", "sound", nil)
     assert Tree.validate(padrao) == :ok
     refute Map.has_key?(Tree.find(Tree.sanitize(padrao), "serie"), "sound")
+  end
+
+  test "mudo da contagem: só `true` é guardado; false e nil somem ao salvar" do
+    mudo = Tree.put_field(hiit_tree(), "foco", "mute_countdown", true)
+    assert Tree.validate(mudo) == :ok
+    assert Tree.find(Tree.sanitize(mudo), "foco")["mute_countdown"] == true
+
+    for valor <- [false, nil] do
+      tree = Tree.put_field(hiit_tree(), "foco", "mute_countdown", valor)
+      assert Tree.validate(tree) == :ok
+      refute Map.has_key?(Tree.find(Tree.sanitize(tree), "foco"), "mute_countdown")
+    end
+
+    assert Tree.validate(Tree.put_field(hiit_tree(), "foco", "mute_countdown", "sim")) ==
+             {:error, :invalid_tree}
   end
 
   describe "Duration" do

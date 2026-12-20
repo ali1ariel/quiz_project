@@ -54,10 +54,88 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
     """
   end
 
+  attr :muted?, :boolean, default: false, doc: "versão com o símbolo de proibido por cima"
+  attr :class, :string, default: "size-5"
+
+  @doc """
+  Ícone quadrado "123" (contagem regressiva). Com `muted?`, os números ficam
+  esmaecidos sob um símbolo de proibido. Usa `currentColor`.
+  """
+  def countdown_icon(assigns) do
+    ~H"""
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class={@class}
+    >
+      <g opacity={if(@muted?, do: "0.6")}>
+        <rect x="2.5" y="2.5" width="19" height="19" rx="4" />
+        <path d="M5.4 9.2 7.4 7.5V16.5" />
+        <path d="M10 9.2a2 1.7 0 0 1 4 0c0 1.5-2 2.6-4 7.3h4" />
+        <path d="M15.6 8.6C15.9 7.9 16.6 7.5 17.6 7.5C18.8 7.5 19.6 8.2 19.6 9.2C19.6 10.3 18.8 11 17.6 11C18.9 11 19.9 11.9 19.9 13.75C19.9 15.6 18.9 16.5 17.6 16.5C16.6 16.5 15.9 16.1 15.5 15.4" />
+      </g>
+      <%= if @muted? do %>
+        <circle cx="12" cy="12" r="10.6" stroke-width="1.4" />
+        <path d="M4.5 4.5 19.5 19.5" stroke-width="1.4" />
+      <% end %>
+    </svg>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :muted?, :boolean, required: true
+  attr :class, :string, default: "h-8 text-sm"
+  attr :icon_class, :string, default: "size-5"
+
+  @doc """
+  Liga/desliga o bip dos 3 últimos segundos de um cronômetro (botão com o ícone "123"). O
+  alerta de fim não é afetado. Desativada, a contagem aparece como botão
+  pressionado (baixo-relevo) em vermelho; a explicação fica no hover (`title`).
+  """
+  def countdown_button(assigns) do
+    ~H"""
+    <button
+      id={"countdown-#{@id}"}
+      type="button"
+      phx-click="toggle_countdown"
+      phx-value-id={@id}
+      aria-pressed={to_string(@muted?)}
+      aria-label={countdown_hint(@muted?)}
+      title={countdown_hint(@muted?)}
+      class={[
+        "mb-2 inline-flex shrink-0 items-center justify-center rounded-lg border bg-base-100 px-2.5 transition",
+        if(@muted?,
+          do: "border-error text-error shadow-[inset_0_2px_5px_rgb(0_0_0/0.3)] translate-y-px",
+          else: "border-base-300 hover:border-primary hover:text-primary"
+        ),
+        @class
+      ]}
+    >
+      <.countdown_icon muted?={@muted?} class={@icon_class} />
+    </button>
+    """
+  end
+
+  defp countdown_hint(true),
+    do: "Contagem regressiva desativada: clique para reativar o bip dos 3 últimos segundos"
+
+  defp countdown_hint(false),
+    do:
+      "Desativar a contagem regressiva: tira o bip dos 3 últimos segundos (o som de fim continua)"
+
   attr :id, :string, required: true, doc: "id do nó, ou \"plan\""
   attr :name, :string, required: true
   attr :value, :string, default: nil
   attr :label, :string, required: true
+
+  attr :countdown_muted, :boolean,
+    default: nil,
+    doc: "só cronômetros: mostra o botão da contagem (nil = sem botão)"
 
   @doc """
   Ícone de som que, ao clicar, abre ali mesmo o seletor e o botão de ouvir
@@ -73,7 +151,7 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
       <%!-- -mb-2 cancela o mb-2 embutido no select e no botão de ouvir: aberta, a
            caixa não pode ser mais alta que a linha, senão tudo desce ao abrir --%>
       <div id={"sound-box-#{@id}"} class="-mb-2 hidden items-center gap-2">
-        <span class="text-sm font-semibold opacity-80">Som</span>
+        <.countdown_button :if={@countdown_muted != nil} id={@id} muted?={@countdown_muted} />
         <.sound_field
           id={@id}
           name={@name}
@@ -170,7 +248,12 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
   (`preview_sound`), que sabe o padrão da posição quando nada foi escolhido.
   """
   def sound_field(assigns) do
-    assigns = assign(assigns, :options, Enum.map(Sounds.catalog(), &{&1.label, &1.id}))
+    assigns =
+      assign(
+        assigns,
+        :options,
+        [{"Sem som", Sounds.none()} | Enum.map(Sounds.catalog(), &{&1.label, &1.id})]
+      )
 
     ~H"""
     <div class="flex min-w-0 flex-1 items-center gap-2">
@@ -191,9 +274,11 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
         type="button"
         phx-click="preview_sound"
         phx-value-id={@id}
+        disabled={@value == Sounds.none()}
         aria-label={"Ouvir: #{@label}"}
         class={[
-          "mb-2 inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-base-300 px-3 font-semibold transition hover:border-primary hover:text-primary",
+          "mb-2 inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-base-300 bg-base-100 px-3 font-semibold transition hover:border-primary hover:text-primary",
+          "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-base-300 disabled:hover:text-inherit",
           @button_class
         ]}
       >
@@ -255,6 +340,7 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
         name={"nodes[#{@node["id"]}][sound]"}
         value={@node["sound"]}
         label="Som ao terminar o cronômetro"
+        countdown_muted={@node["mute_countdown"] == true}
       />
       <button
         id={"editor-remove-#{@node["id"]}"}

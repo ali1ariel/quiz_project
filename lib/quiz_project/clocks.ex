@@ -16,6 +16,7 @@ defmodule QuizProject.Clocks do
   alias QuizProject.Clocks.Clock
   alias QuizProject.Clocks.Engine
   alias QuizProject.Clocks.Notifier
+  alias QuizProject.Plans.Sounds
   alias QuizProject.Repo
 
   resources do
@@ -81,6 +82,46 @@ defmodule QuizProject.Clocks do
   @doc "Reset: volta a `idle` com acumulado zerado."
   def reset(id, opts \\ []) do
     transition(id, opts, &Engine.reset/2)
+  end
+
+  @doc """
+  Muda o som de fim (`sound`: id do catálogo ou `"none"`) e/ou o mudo da contagem
+  (`mute_countdown`). Só as chaves enviadas mudam; os outros dispositivos
+  inscritos recebem o snapshot novo.
+  """
+  def update_sounds(id, attrs) when is_map(attrs) do
+    with {:ok, changes} <- sound_changes(attrs),
+         {:ok, clock} <- get_clock(id),
+         {:ok, updated} <-
+           clock
+           |> Ash.Changeset.for_update(:set_sounds, changes, authorize?: false)
+           |> Ash.update() do
+      snapshot = Engine.snapshot(updated, now())
+      Notifier.broadcast_updated(snapshot)
+      {:ok, snapshot}
+    end
+  end
+
+  defp sound_changes(attrs) do
+    sound = Map.get(attrs, :sound, :keep)
+    mute = Map.get(attrs, :mute_countdown, :keep)
+
+    cond do
+      sound != :keep and not (is_binary(sound) and Sounds.valid?(sound)) ->
+        {:error, :invalid_sound}
+
+      mute != :keep and not is_boolean(mute) ->
+        {:error, :invalid_mute_countdown}
+
+      true ->
+        {:ok,
+         for(
+           {key, value} <- [sound: sound, mute_countdown: mute],
+           value != :keep,
+           into: %{},
+           do: {key, value}
+         )}
+    end
   end
 
   defdelegate subscribe(clock_id), to: Notifier

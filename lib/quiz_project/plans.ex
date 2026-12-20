@@ -15,24 +15,88 @@ defmodule QuizProject.Plans do
     resource Plan
   end
 
-  @doc "Cria um plano para a chave opaca `owner_key`."
+  @doc """
+  Cria um plano para a chave opaca `owner_key`. Com `template: true` ele nasce
+  como template (modelo imutável).
+  """
   def create_plan(owner_key, attrs) when is_binary(owner_key) and is_map(attrs) do
-    with {:ok, attrs} <- prepare(attrs) do
+    with {:ok, prepared} <- prepare(attrs) do
+      params =
+        prepared
+        |> Map.put(:owner_key, owner_key)
+        |> Map.put(:template, fetch(attrs, :template) == true)
+
       Plan
-      |> Ash.Changeset.for_create(:create, Map.put(attrs, :owner_key, owner_key),
-        authorize?: false
-      )
+      |> Ash.Changeset.for_create(:create, params, authorize?: false)
       |> Ash.create()
     end
   end
 
-  @doc "Atualiza nome, descrição e árvore."
+  @doc """
+  Atualiza nome, descrição, árvore e sons. Um template nunca é editável:
+  devolve `{:error, :template_readonly}`.
+  """
+  def update_plan(%Plan{template: true}, _attrs), do: {:error, :template_readonly}
+
   def update_plan(%Plan{} = plan, attrs) when is_map(attrs) do
     with {:ok, attrs} <- prepare(attrs) do
       plan
       |> Ash.Changeset.for_update(:update, attrs, authorize?: false)
       |> Ash.update()
     end
+  end
+
+  @doc """
+  Muda só nome e descrição. É a única edição que um template aceita; vale também
+  para um plano comum, mas lá o caminho normal é `update_plan/2`.
+  """
+  def update_details(%Plan{} = plan, attrs) when is_map(attrs) do
+    name = attrs |> fetch(:name) |> to_text() |> String.trim()
+    description = attrs |> fetch(:description) |> to_text() |> String.trim()
+
+    with :ok <- validate_name(name),
+         :ok <- validate_description(description) do
+      plan
+      |> Ash.Changeset.for_update(
+        :update_details,
+        %{name: name, description: if(description == "", do: nil, else: description)},
+        authorize?: false
+      )
+      |> Ash.update()
+    end
+  end
+
+  @doc """
+  Nome de uma cópia. Só muda em caso de conflito: se nenhum plano do dono tem
+  esse nome, ele fica como está. Se tem, vira `"<nome> - Copia x"`, com x
+  começando em 1 e sendo o menor número ainda livre; um sufixo `- Copia n` que o
+  nome já tenha é trocado, não empilhado. Nome em branco continua em branco (a
+  validação de salvar reclama).
+  """
+  def copy_name(owner_key, name) when is_binary(owner_key) and is_binary(name) do
+    name = String.trim(name)
+    taken = owner_key |> list_plans() |> MapSet.new(& &1.name)
+
+    cond do
+      name == "" ->
+        ""
+
+      not MapSet.member?(taken, name) ->
+        name
+
+      true ->
+        base = name |> String.replace(~r/ - Copia \d+$/, "") |> String.trim()
+
+        Stream.iterate(1, &(&1 + 1))
+        |> Stream.map(&suffixed(base, &1))
+        |> Enum.find(&(not MapSet.member?(taken, &1)))
+    end
+  end
+
+  # Corta o nome-base para o total caber no limite de nome do plano.
+  defp suffixed(base, n) do
+    suffix = " - Copia #{n}"
+    String.slice(base, 0, Tree.max_name() - String.length(suffix)) <> suffix
   end
 
   def get_plan(id), do: Ash.get(Plan, id, authorize?: false)
@@ -66,6 +130,12 @@ defmodule QuizProject.Plans do
       nil -> prepared
       sounds -> Map.put(prepared, :sounds, sounds |> Sounds.sanitize() |> Map.take(["plan"]))
     end
+  end
+
+  defp validate_description(description) do
+    if String.length(description) <= Tree.max_description(),
+      do: :ok,
+      else: {:error, :description_too_long}
   end
 
   defp validate_name(""), do: {:error, :blank_name}

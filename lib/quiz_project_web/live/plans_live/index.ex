@@ -54,7 +54,15 @@ defmodule QuizProjectWeb.PlansLive.Index do
             class="flex items-center justify-between gap-4 rounded-2xl border border-base-300 bg-base-100 px-5 py-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
           >
             <div class="min-w-0">
-              <p class="truncate font-semibold">{plan.name}</p>
+              <p class="truncate font-semibold">
+                {plan.name}
+                <span
+                  :if={plan.template}
+                  class="ml-2 rounded-full border border-base-300 bg-base-200 px-2 py-0.5 align-middle text-[0.65rem] font-semibold uppercase tracking-wide opacity-80"
+                >
+                  Template
+                </span>
+              </p>
               <p :if={plan.description} class="truncate text-sm opacity-70">{plan.description}</p>
               <p class="mt-1 text-xs opacity-70">
                 {Tree.timer_count(plan.tree)} cronômetros · {Tree.step_count(plan.tree)} etapas

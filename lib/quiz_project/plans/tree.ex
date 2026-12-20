@@ -243,7 +243,8 @@ defmodule QuizProject.Plans.Tree do
              :name_too_long
            ),
          :ok <- check(description_ok?(node["description"]), :description_too_long),
-         :ok <- check(sound_ok?(node["sound"]), :invalid_sound) do
+         :ok <- check(sound_ok?(node["sound"]), :invalid_sound),
+         :ok <- check(node["mute_countdown"] in [nil, true, false], :invalid_tree) do
       check(
         is_integer(node["duration_ms"]) and node["duration_ms"] >= @min_duration_ms and
           node["duration_ms"] <= @max_duration_ms,
@@ -324,7 +325,7 @@ defmodule QuizProject.Plans.Tree do
       "duration_ms" => node["duration_ms"]
     }
 
-    base = put_sound(base, node["sound"])
+    base = base |> put_sound(node["sound"]) |> put_mute_countdown(node["mute_countdown"])
 
     if Map.has_key?(node, "mode"), do: Map.put(base, "mode", node["mode"]), else: base
   end
@@ -335,6 +336,10 @@ defmodule QuizProject.Plans.Tree do
   defp put_sound(map, sound) do
     if is_binary(sound) and Sounds.valid?(sound), do: Map.put(map, "sound", sound), else: map
   end
+
+  # Só `true` é guardado: ausente = o cronômetro faz a contagem dos 3 últimos segundos.
+  defp put_mute_countdown(map, true), do: Map.put(map, "mute_countdown", true)
+  defp put_mute_countdown(map, _), do: map
 
   defp clean(text) when is_binary(text) do
     case String.trim(text) do

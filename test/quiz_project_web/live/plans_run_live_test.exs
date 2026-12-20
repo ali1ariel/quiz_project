@@ -25,6 +25,14 @@ defmodule QuizProjectWeb.PlansRunLiveTest do
     assert {:error, {:live_redirect, %{to: "/plans"}}} = live(conn, run_path(plan))
   end
 
+  test "template não executa: volta para a lista com aviso", %{conn: conn, user: user} do
+    {:ok, plan} =
+      Plans.create_plan("user:#{user.id}", %{name: "Modelo", tree: hiit_tree(), template: true})
+
+    assert {:error, {:live_redirect, %{to: "/plans", flash: flash}}} = live(conn, run_path(plan))
+    assert flash["error"] =~ "template"
+  end
+
   test "pronto: resumo e botão de iniciar", %{conn: conn, user: user} do
     plan = plan_for(user)
     {:ok, view, _html} = live(conn, run_path(plan))
@@ -55,6 +63,27 @@ defmodule QuizProjectWeb.PlansRunLiveTest do
 
     view |> element("#run-toggle") |> render_click()
     assert has_element?(view, "#run-live[data-status=running]")
+  end
+
+  test "contagem dos 3 últimos segundos: some do player na etapa do cronômetro em mudo", %{
+    conn: conn,
+    user: user
+  } do
+    tree = QuizProject.Plans.Tree.put_field(hiit_tree(), "foco", "mute_countdown", true)
+    {:ok, plan} = Plans.create_plan("user:#{user.id}", %{name: "Com mudo", tree: tree})
+    {:ok, view, _html} = live(conn, run_path(plan))
+
+    view |> element("#run-start") |> render_click()
+
+    # Etapa 0 é o Foco, em mudo: sem bip, mas o alerta de fim segue valendo.
+    assert has_element?(view, "#run-live[data-step-index='0']")
+    refute has_element?(view, "#run-live[data-countdown-sound]")
+    assert has_element?(view, "#run-live[data-alert-sound]")
+
+    # Etapa 1 é a Pausa, que não está em mudo: o bip volta.
+    view |> element("#run-next") |> render_click()
+    assert has_element?(view, "#run-live[data-step-index='1']")
+    assert has_element?(view, ~s(#run-live[data-countdown-sound="correct-answer-tone"]))
   end
 
   test "próxima, anterior e pular pela fila", %{conn: conn, user: user} do

@@ -22,12 +22,45 @@ defmodule QuizProjectWeb.PlansLive.Form do
   def mount(%{"id" => id}, _session, socket) do
     with {:ok, plan} <- Plans.get_plan(id),
          true <- plan.owner_key == owner_key(socket) do
-      {:ok, setup(socket, plan, plan.name, plan.description || "", plan.tree)}
+      if plan.template do
+        {:ok,
+         socket
+         |> put_flash(:error, "Um template nunca pode ser editado.")
+         |> push_navigate(to: ~p"/plans/#{plan.id}")}
+      else
+        {:ok, setup(socket, plan, plan.name, plan.description || "", plan.tree)}
+      end
     else
       _ ->
         {:ok,
          socket
          |> put_flash(:error, "Plano não encontrado.")
+         |> push_navigate(to: ~p"/plans")}
+    end
+  end
+
+  # Novo plano a partir de um template (`/plans/new?from=<id>`): a tela é a de plano
+  # novo (`plan: nil`), preenchida com uma cópia do template. Tem rascunho próprio
+  # (`new-from-<id>`) para não trocar o conteúdo pelo de um rascunho de plano em branco.
+  def mount(%{"from" => from_id}, _session, socket) do
+    with {:ok, source} <- Plans.get_plan(from_id),
+         true <- source.owner_key == owner_key(socket),
+         true <- source.template do
+      name = Plans.copy_name(owner_key(socket), source.name)
+
+      {:ok,
+       socket
+       |> setup(nil, name, source.description || "", source.tree)
+       |> assign(
+         sounds: source.sounds,
+         copy_source: source.id,
+         draft_key: "new-from-#{source.id}"
+       )}
+    else
+      _ ->
+        {:ok,
+         socket
+         |> put_flash(:error, "Template não encontrado.")
          |> push_navigate(to: ~p"/plans")}
     end
   end
@@ -39,6 +72,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
     |> assign(
       page_title: if(plan, do: "Editar plano", else: "Novo plano"),
       plan: plan,
+      copy_source: nil,
       form: to_form(%{}, as: :plan),
       name: name,
       description: description,
@@ -80,32 +114,21 @@ defmodule QuizProjectWeb.PlansLive.Form do
     {:noreply, socket}
   end
 
-  def handle_event("save", _params, socket) do
-    attrs = %{
-      name: socket.assigns.name,
-      description: socket.assigns.description,
-      tree: socket.assigns.nodes,
-      sounds: socket.assigns.sounds
-    }
+  # Salvar plano: grava no plano aberto (ou cria, na tela de novo plano).
+  def handle_event("save", _params, socket),
+    do: persist(socket, socket.assigns.plan, "Plano salvo.")
 
-    result =
-      case socket.assigns.plan do
-        nil -> Plans.create_plan(owner_key(socket), attrs)
-        plan -> Plans.update_plan(plan, attrs)
-      end
+  # Salvar como template: só na primeira criação. O plano nasce como modelo e
+  # nunca mais é editável.
+  def handle_event("save_template", _params, %{assigns: %{plan: nil}} = socket),
+    do:
+      persist(socket, nil, "Template salvo. Um template nunca pode ser editado.", template: true)
 
-    case result do
-      {:ok, plan} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Plano salvo.")
-         |> push_event("draft_clear", %{key: socket.assigns.draft_key})
-         |> push_navigate(to: ~p"/plans/#{plan.id}")}
+  def handle_event("save_template", _params, socket), do: {:noreply, socket}
 
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, error_message(reason))}
-    end
-  end
+  # Criar plano editado: o que está na tela vira um plano novo e o aberto não muda.
+  def handle_event("save_copy", _params, socket),
+    do: persist(socket, nil, "Plano editado criado. O original continua como estava.", copy: true)
 
   # Rascunho guardado no navegador (localStorage), devolvido pelo hook quando a
   # tela monta ou reconecta. Só vale se for deste plano, recente e mais novo que
@@ -169,8 +192,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
   # Toca no navegador o som do fim do plano ou o do item: o escolhido nele ou,
   # sem escolha, o padrão da posição que ele ocupa na árvore.
   def handle_event("preview_sound", %{"id" => "plan"}, socket) do
-    {:noreply,
-     push_event(socket, "play_sound", %{id: Sounds.resolve(socket.assigns.sounds)["plan"]})}
+    {:noreply, preview(socket, Sounds.resolve(socket.assigns.sounds)["plan"])}
   end
 
   def handle_event("preview_sound", %{"id" => id}, socket) do
@@ -181,8 +203,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
       path ->
         node = List.last(path)
         slot = if node["kind"] == "block", do: Sounds.block_slot(length(path)), else: "timer"
-        sound = node["sound"] || Sounds.defaults()[slot]
-        {:noreply, push_event(socket, "play_sound", %{id: sound})}
+        {:noreply, preview(socket, node["sound"] || Sounds.defaults()[slot])}
     end
   end
 
@@ -241,11 +262,65 @@ defmodule QuizProjectWeb.PlansLive.Form do
     {:noreply, commit(socket, Tree.bump_repeat(socket.assigns.nodes, id, delta))}
   end
 
+  # Liga/desliga o bip dos 3 últimos segundos do cronômetro; só `true` é guardado.
+  def handle_event("toggle_countdown", %{"id" => id}, socket) do
+    case Tree.find(socket.assigns.nodes, id) do
+      %{"kind" => "timer"} = timer ->
+        muted = if timer["mute_countdown"] == true, do: nil, else: true
+
+        {:noreply,
+         commit(socket, Tree.put_field(socket.assigns.nodes, id, "mute_countdown", muted))}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("set_color", %{"id" => id, "color" => color}, socket) do
     {:noreply, commit(socket, Tree.put_field(socket.assigns.nodes, id, "color", color))}
   end
 
   # -- estado ----------------------------------------------------------------
+
+  # `target`: o plano a atualizar, ou `nil` para criar um novo.
+  defp persist(socket, target, message, opts \\ []) do
+    # Cópia (plano editado ou novo plano vindo de um template): o nome só ganha
+    # "- Copia x" se já houver um plano com ele. Recalculado ao salvar, porque o
+    # nome pode ter passado a conflitar (ou deixado de) desde que a tela abriu.
+    copy? = Keyword.get(opts, :copy, false) or (is_nil(target) and socket.assigns.copy_source)
+
+    attrs = %{
+      name:
+        if(copy?,
+          do: Plans.copy_name(owner_key(socket), socket.assigns.name),
+          else: socket.assigns.name
+        ),
+      description: socket.assigns.description,
+      tree: socket.assigns.nodes,
+      sounds: socket.assigns.sounds,
+      template: Keyword.get(opts, :template, false)
+    }
+
+    result =
+      case target do
+        nil -> Plans.create_plan(owner_key(socket), attrs)
+        plan -> Plans.update_plan(plan, attrs)
+      end
+
+    case result do
+      {:ok, saved} ->
+        # O rascunho é do plano aberto: as alterações já foram guardadas (nele ou
+        # na cópia), então não devem voltar como "rascunho recuperado".
+        {:noreply,
+         socket
+         |> put_flash(:info, message)
+         |> push_event("draft_clear", %{key: socket.assigns.draft_key})
+         |> push_navigate(to: ~p"/plans/#{saved.id}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, error_message(reason))}
+    end
+  end
 
   # Aplica a nova árvore se couber nos limites; senão mantém a anterior e avisa.
   defp commit(socket, nodes) do
@@ -366,6 +441,14 @@ defmodule QuizProjectWeb.PlansLive.Form do
     end)
   end
 
+  # "Sem som" não toca (o botão Ouvir já fica desativado; isto cobre um evento forjado).
+  defp preview(socket, sound) do
+    case Sounds.playable(sound) do
+      nil -> socket
+      id -> push_event(socket, "play_sound", %{id: id})
+    end
+  end
+
   # Do plano só o fim do plano (os demais sons são campos dos itens da árvore).
   defp apply_sounds(socket, params) when is_map(params),
     do: assign(socket, sounds: plan_sounds(params))
@@ -444,13 +527,34 @@ defmodule QuizProjectWeb.PlansLive.Form do
                 {short(@total_ms)}
               </p>
             </div>
-            <button
-              id="plan-save"
-              type="submit"
-              class="inline-flex h-11 items-center rounded-xl bg-primary px-6 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"
-            >
-              Salvar plano
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                :if={@plan}
+                id="plan-save-copy"
+                type="button"
+                phx-click="save_copy"
+                class="inline-flex h-11 items-center rounded-xl border border-primary bg-base-100 px-5 text-sm font-semibold text-primary shadow-sm transition hover:bg-primary/10"
+              >
+                Criar plano editado
+              </button>
+              <button
+                :if={is_nil(@plan)}
+                id="plan-save-template"
+                type="button"
+                phx-click="save_template"
+                data-confirm="Um template nunca pode ser editado depois de salvo. Salvar como template?"
+                class="inline-flex h-11 items-center rounded-xl border border-primary bg-base-100 px-5 text-sm font-semibold text-primary shadow-sm transition hover:bg-primary/10"
+              >
+                Salvar como template
+              </button>
+              <button
+                id="plan-save"
+                type="submit"
+                class="inline-flex h-11 items-center rounded-xl bg-primary px-6 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"
+              >
+                Salvar plano
+              </button>
+            </div>
           </div>
 
           <div
