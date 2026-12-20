@@ -115,4 +115,32 @@ defmodule QuizProject.Clocks.EngineTest do
       assert attrs == %{status: :idle, accumulated_ms: 0, running_since: nil}
     end
   end
+
+  describe "seek/3" do
+    test "running mantém o estado e reancora em now" do
+      c = clock(%{status: :running, running_since: DateTime.add(@now, -3, :second)})
+
+      assert {:ok, %{status: :running, accumulated_ms: 6_000, running_since: @now}} =
+               Engine.seek(c, 6_000, @now)
+    end
+
+    test "paused continua pausado no novo ponto" do
+      c = clock(%{status: :paused, accumulated_ms: 1_000})
+
+      assert {:ok, %{status: :paused, accumulated_ms: 5_000, running_since: nil}} =
+               Engine.seek(c, 5_000, @now)
+    end
+
+    test "alcançar a duração finaliza; negativo vira zero" do
+      c = clock(%{status: :paused, accumulated_ms: 1_000})
+
+      assert {:ok, %{status: :finished, accumulated_ms: 10_000}} = Engine.seek(c, 10_000, @now)
+      assert {:ok, %{accumulated_ms: 0}} = Engine.seek(c, -50, @now)
+    end
+
+    test "idle e finished não aceitam seek" do
+      assert {:error, :not_active} = Engine.seek(clock(%{}), 1_000, @now)
+      assert {:error, :not_active} = Engine.seek(clock(%{status: :finished}), 1_000, @now)
+    end
+  end
 end

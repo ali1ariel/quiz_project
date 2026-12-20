@@ -73,6 +73,11 @@ defmodule QuizProject.Clocks do
     transition(id, opts, &Engine.pause/2)
   end
 
+  @doc "Seek: leva o decorrido a `elapsed_ms` mantendo rodando ou pausado."
+  def seek(id, elapsed_ms, opts \\ []) do
+    transition(id, opts, &Engine.seek(&1, elapsed_ms, &2))
+  end
+
   @doc "Reset: volta a `idle` com acumulado zerado."
   def reset(id, opts \\ []) do
     transition(id, opts, &Engine.reset/2)

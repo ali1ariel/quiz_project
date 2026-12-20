@@ -83,6 +83,13 @@ defmodule QuizProjectWeb.PlansLive.Show do
               </p>
             </div>
             <.link
+              id="plan-run"
+              navigate={~p"/plans/#{@plan.id}/run"}
+              class="inline-flex h-11 items-center gap-2 rounded-xl border border-primary px-5 text-sm font-semibold text-primary transition hover:bg-primary/10"
+            >
+              <.icon name="hero-play-solid" class="size-4" /> Executar
+            </.link>
+            <.link
               id="plan-edit"
               navigate={~p"/plans/#{@plan.id}/edit"}
               class="inline-flex h-11 items-center rounded-xl bg-primary px-6 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"

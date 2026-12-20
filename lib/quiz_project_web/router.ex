@@ -177,6 +177,7 @@ defmodule QuizProjectWeb.Router do
       live "/plans/new", PlansLive.Form
       live "/plans/:id", PlansLive.Show
       live "/plans/:id/edit", PlansLive.Form
+      live "/plans/:id/run", PlansLive.Run
     end
   end
 

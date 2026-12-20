@@ -96,6 +96,29 @@ defmodule QuizProject.Clocks.Engine do
 
   def pause(_clock, _now), do: {:error, :not_running}
 
+  @doc """
+  Seek: move o decorrido de um contador ativo (`running` ou `paused`) sem
+  mudar o estado. Alcançar a duração de um countdown o finaliza.
+  """
+  @spec seek(clock(), integer(), DateTime.t()) :: {:ok, transition()} | {:error, atom()}
+  def seek(%{status: status} = clock, elapsed_ms, now)
+      when status in [:running, :paused] and is_integer(elapsed_ms) do
+    target = max(0, elapsed_ms)
+
+    cond do
+      is_integer(clock.duration_ms) and target >= clock.duration_ms ->
+        finish_transition(clock)
+
+      status == :running ->
+        {:ok, %{status: :running, accumulated_ms: target, running_since: now}}
+
+      true ->
+        {:ok, %{status: :paused, accumulated_ms: target, running_since: nil}}
+    end
+  end
+
+  def seek(_clock, _elapsed_ms, _now), do: {:error, :not_active}
+
   @doc "Reset: volta a `idle` com acumulado zerado, de qualquer estado."
   @spec reset(clock(), DateTime.t()) :: {:ok, transition()}
   def reset(_clock, _now) do

@@ -1,0 +1,163 @@
+defmodule QuizProjectWeb.PlansRunLiveTest do
+  use QuizProjectWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+  import QuizProject.PlanFixtures
+
+  alias QuizProject.Clocks
+  alias QuizProject.Plans
+  alias QuizProject.Plans.Run
+
+  setup :register_and_log_in_user
+
+  defp plan_for(user) do
+    {:ok, plan} =
+      Plans.create_plan("user:#{user.id}", %{name: "HIIT curto", tree: hiit_tree()})
+
+    plan
+  end
+
+  defp run_path(plan), do: ~p"/plans/#{plan.id}/run"
+
+  test "plano de outro usuário redireciona", %{conn: conn} do
+    {:ok, plan} = Plans.create_plan("user:outro", %{name: "Alheio", tree: hiit_tree()})
+
+    assert {:error, {:live_redirect, %{to: "/plans"}}} = live(conn, run_path(plan))
+  end
+
+  test "pronto: resumo e botão de iniciar", %{conn: conn, user: user} do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+
+    assert has_element?(view, "#run-ready")
+    assert has_element?(view, "#run-total", "7:00")
+    assert has_element?(view, "#run-start")
+    refute has_element?(view, "#run-live")
+  end
+
+  test "iniciar mostra a primeira etapa; pausar e retomar alternam o botão", %{
+    conn: conn,
+    user: user
+  } do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+
+    view |> element("#run-start") |> render_click()
+
+    assert has_element?(view, "#run-live[data-status=running][data-step-index='0']")
+    assert has_element?(view, "#run-step-name", "Foco")
+    assert has_element?(view, "#run-path", "Série · volta 1 de 5 › Tabata")
+    assert has_element?(view, "#run-upcoming-0", "Pausa")
+
+    view |> element("#run-toggle") |> render_click()
+    assert has_element?(view, "#run-live[data-status=paused]")
+    assert has_element?(view, "#run-status", "Pausado")
+
+    view |> element("#run-toggle") |> render_click()
+    assert has_element?(view, "#run-live[data-status=running]")
+  end
+
+  test "próxima, anterior e pular pela fila", %{conn: conn, user: user} do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+    view |> element("#run-start") |> render_click()
+
+    view |> element("#run-next") |> render_click()
+    assert has_element?(view, "#run-live[data-step-index='1']")
+    assert has_element?(view, "#run-step-name", "Pausa")
+
+    view |> element("#run-prev") |> render_click()
+    assert has_element?(view, "#run-live[data-step-index='0']")
+
+    view |> element("#queue-step-10") |> render_click()
+    assert has_element?(view, "#run-live[data-step-index='10']")
+    assert has_element?(view, "#run-step-name", "Descanso")
+    assert has_element?(view, "#run-position", "Etapa 11 de 11")
+  end
+
+  test "próxima na última etapa conclui o plano; de novo volta ao pronto", %{
+    conn: conn,
+    user: user
+  } do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+    view |> element("#run-start") |> render_click()
+    view |> element("#queue-step-10") |> render_click()
+
+    view |> element("#run-next") |> render_click()
+    assert has_element?(view, "#run-done")
+    refute has_element?(view, "#run-live")
+
+    view |> element("#run-again") |> render_click()
+    assert has_element?(view, "#run-ready")
+  end
+
+  test "encerrar volta ao pronto", %{conn: conn, user: user} do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+    view |> element("#run-start") |> render_click()
+
+    view |> element("#run-reset") |> render_click()
+    assert has_element?(view, "#run-ready")
+  end
+
+  test "modo foco abre e fecha", %{conn: conn, user: user} do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+    view |> element("#run-start") |> render_click()
+
+    view |> element("#run-focus-open") |> render_click()
+    assert has_element?(view, "#run-focus #focus-time")
+
+    view |> element("#run-focus-close") |> render_click()
+    refute has_element?(view, "#run-focus")
+  end
+
+  test "fila em folha no mobile resume concluídas", %{conn: conn, user: user} do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+    view |> element("#run-start") |> render_click()
+    view |> element("#queue-step-3") |> render_click()
+
+    view |> element("#run-queue-open") |> render_click()
+    assert has_element?(view, "#run-sheet")
+    assert has_element?(view, "#run-sheet-done", "3 etapas concluídas")
+    refute has_element?(view, "#sheet-step-2")
+
+    view |> element("#sheet-step-5") |> render_click()
+    refute has_element?(view, "#run-sheet")
+    assert has_element?(view, "#run-live[data-step-index='5']")
+  end
+
+  test "alternar foco não muda a âncora de tempo do hook", %{conn: conn, user: user} do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+    view |> element("#run-start") |> render_click()
+
+    anchor = fn ->
+      view
+      |> element("#run-live")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("data-snapshot-at")
+    end
+
+    before = anchor.()
+
+    view |> element("#run-focus-open") |> render_click()
+    view |> element("#run-sound") |> render_click()
+
+    assert before != [] and anchor.() == before
+  end
+
+  test "outro dispositivo vê a mudança pelo PubSub", %{conn: conn, user: user} do
+    plan = plan_for(user)
+    {:ok, view, _html} = live(conn, run_path(plan))
+
+    {:ok, %{id: id}} = Run.current(plan, 420_000)
+    {:ok, _} = Clocks.play(id)
+    {:ok, _} = Clocks.seek(id, 70_000)
+
+    assert has_element?(view, "#run-live[data-step-index='2']")
+  end
+end

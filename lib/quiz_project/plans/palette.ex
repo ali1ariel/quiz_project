@@ -39,6 +39,20 @@ defmodule QuizProject.Plans.Palette do
       end)
   end
 
+  # Versões claras para traço e texto sobre fundo escuro: os tons de `@colors`
+  # são pensados como preenchimento e perdem contraste no tema dark.
+  @on_dark %{
+    "blue" => "#6ea2ee",
+    "green" => "#55c487",
+    "amber" => "#e3a63f",
+    "red" => "#ef7a7a",
+    "gray" => "#a0abba",
+    "slate" => "#7b8a9e"
+  }
+
+  @doc "Cor clara para traços e textos sobre o tema escuro."
+  def on_dark(key), do: Map.get(@on_dark, key, @on_dark["gray"])
+
   @doc "Cor com transparência (`alpha` entre 0 e 1), para fundos de bloco."
   def rgba(key, alpha) do
     {r, g, b} = rgb(key)
