@@ -34,7 +34,7 @@ defmodule QuizProject.Plans.Tree do
         "name" => "Cronômetro",
         "description" => nil,
         "color" => "blue",
-        "duration_ms" => 60_000
+        "duration_ms" => 30_000
       },
       stringify(attrs)
     )

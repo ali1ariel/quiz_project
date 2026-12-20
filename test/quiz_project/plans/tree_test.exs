@@ -140,8 +140,16 @@ defmodule QuizProject.Plans.TreeTest do
       assert Duration.parse(" 1:05:00 ") == {:ok, 3_900_000}
     end
 
-    test "recusa lixo e segundos fora de 0..59 depois dos dois pontos" do
-      for bad <- ["", "abc", "1:75", "1:2:3:4", "-5", "1.5"] do
+    test "só dígitos preenchem da direita para a esquerda" do
+      assert Duration.parse("30") == {:ok, 30_000}
+      assert Duration.parse("100") == {:ok, 60_000}
+      assert Duration.parse("230") == {:ok, 150_000}
+      assert Duration.parse("90") == {:ok, 90_000}
+      assert Duration.parse("10000") == {:ok, 3_600_000}
+    end
+
+    test "recusa lixo" do
+      for bad <- ["", "abc", "1:2:3:4", "-5", "1.5"] do
         assert Duration.parse(bad) == :error
       end
     end

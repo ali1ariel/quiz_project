@@ -43,7 +43,6 @@ defmodule QuizProjectWeb.PlansLive.Form do
       description: description,
       nodes: nodes,
       selected_id: nil,
-      focus_id: nil,
       mobile?: false,
       draft_key: if(plan, do: plan.id, else: "new"),
       draft_restored?: false,
@@ -129,7 +128,6 @@ defmodule QuizProjectWeb.PlansLive.Form do
          description: description,
          nodes: nodes,
          selected_id: nil,
-         focus_id: nil,
          draft_restored?: true
        )
        |> put_timeline()}
@@ -150,7 +148,6 @@ defmodule QuizProjectWeb.PlansLive.Form do
        description: description,
        nodes: nodes,
        selected_id: nil,
-       focus_id: nil,
        draft_restored?: false
      )
      |> put_timeline()
@@ -163,17 +160,6 @@ defmodule QuizProjectWeb.PlansLive.Form do
 
   def handle_event("viewport", %{"mobile" => mobile?}, socket) when is_boolean(mobile?) do
     {:noreply, assign(socket, mobile?: mobile?)}
-  end
-
-  # Mobile: edita um bloco por vez. "" volta para a raiz.
-  def handle_event("focus", %{"id" => id}, socket) do
-    focus =
-      case Tree.find(socket.assigns.nodes, id) do
-        %{"kind" => "block"} -> id
-        _ -> nil
-      end
-
-    {:noreply, assign(socket, focus_id: focus, selected_id: nil)}
   end
 
   def handle_event("select", %{"id" => id}, socket),
@@ -236,7 +222,6 @@ defmodule QuizProjectWeb.PlansLive.Form do
         socket
         |> assign(nodes: nodes)
         |> drop_stale_selection()
-        |> drop_stale_focus()
         |> put_timeline()
         |> push_draft()
 
@@ -302,20 +287,12 @@ defmodule QuizProjectWeb.PlansLive.Form do
       else: socket
   end
 
-  defp drop_stale_focus(socket) do
-    %{focus_id: id, nodes: nodes} = socket.assigns
+  defp selected_item(%{selected_id: nil}), do: nil
 
-    if id && is_nil(Tree.find(nodes, id)),
-      do: assign(socket, focus_id: nil),
-      else: socket
-  end
-
-  defp selected_timer(%{selected_id: nil}), do: nil
-
-  defp selected_timer(%{selected_id: id, nodes: nodes}) do
+  defp selected_item(%{selected_id: id, nodes: nodes}) do
     case Tree.find(nodes, id) do
-      %{"kind" => "timer"} = node -> node
-      _ -> nil
+      nil -> nil
+      node -> node
     end
   end
 
@@ -373,7 +350,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :selected_timer, selected_timer(assigns))
+    assigns = assign(assigns, :selected_item, selected_item(assigns))
 
     ~H"""
     <Layouts.app
@@ -402,7 +379,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
                 placeholder="Nome do plano"
                 aria-label="Nome do plano"
                 autocomplete="off"
-                class="mt-1 block w-full border-0 border-b-2 border-base-300 bg-transparent py-1 text-3xl font-bold tracking-tight outline-none transition focus:border-primary"
+                class="mt-1 block w-full border-0 border-b-2 border-base-300 bg-transparent py-1 text-2xl font-bold sm:text-3xl tracking-tight outline-none transition focus:border-primary"
               />
               <input
                 id="plan-description"
@@ -417,7 +394,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
             </div>
             <div class="text-right">
               <p class="text-xs font-bold uppercase tracking-[0.08em] opacity-70">Total</p>
-              <p id="plan-total" class="font-mono text-3xl font-semibold tabular-nums">
+              <p id="plan-total" class="font-mono text-2xl font-semibold sm:text-3xl tabular-nums">
                 {short(@total_ms)}
               </p>
             </div>
@@ -476,17 +453,10 @@ defmodule QuizProjectWeb.PlansLive.Form do
             <.add_buttons parent="" />
           </div>
 
-          <.mobile_level
-            :if={@mobile?}
-            nodes={@nodes}
-            focus_id={@focus_id}
-            selected_id={@selected_id}
-            collapsed={@collapsed}
-            colors={@colors}
-          />
-          <.timer_sheet
-            :if={@mobile? && @selected_timer}
-            node={@selected_timer}
+          <.mobile_tree :if={@mobile?} nodes={@nodes} collapsed={@collapsed} colors={@colors} />
+          <.item_editor
+            :if={@mobile? && @selected_item}
+            node={@selected_item}
             drafts={@duration_drafts}
             colors={@colors}
           />

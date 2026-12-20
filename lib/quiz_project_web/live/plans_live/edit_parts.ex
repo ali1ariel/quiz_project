@@ -35,6 +35,58 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
 
   attr :node, :map, required: true
   attr :drafts, :map, required: true
+  attr :class, :string, default: "h-10 w-24 text-base"
+
+  @doc """
+  Campo de duração com comportamento de input numérico: só dígitos, que entram
+  da direita para a esquerda (`100` = 1:00, `230` = 2:30). O servidor aplica a
+  mesma regra (`QuizProject.Plans.Duration.parse/1`) se o JavaScript faltar.
+  """
+  def duration_input(assigns) do
+    ~H"""
+    <input
+      id={"duration-#{@node["id"]}"}
+      name={"nodes[#{@node["id"]}][duration]"}
+      value={Map.get(@drafts, @node["id"], clock(@node["duration_ms"]))}
+      phx-hook=".DurationInput"
+      phx-debounce="blur"
+      inputmode="numeric"
+      autocomplete="off"
+      aria-label="Duração"
+      aria-invalid={to_string(Map.has_key?(@drafts, @node["id"]))}
+      class={[
+        "rounded-lg border bg-base-100 px-3 text-center font-mono font-semibold",
+        @class,
+        if(Map.has_key?(@drafts, @node["id"]), do: "border-error", else: "border-base-300")
+      ]}
+    />
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".DurationInput">
+      const pad2 = (text) => text.padStart(2, "0")
+      const digitsOf = (text) => text.replace(/\D/g, "").replace(/^0+/, "").slice(0, 6)
+      const positional = (digits) => {
+        const hours = digits.slice(0, -4)
+        const minutes = pad2(digits.slice(-4, -2))
+        const seconds = pad2(digits.slice(-2))
+        return hours ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`
+      }
+
+      export default {
+        mounted() {
+          this.el.addEventListener("focus", () => this.el.select())
+          this.el.addEventListener("input", (event) => {
+            if (!event.isTrusted) return
+            this.el.value = positional(digitsOf(this.el.value))
+            this.el.setSelectionRange(this.el.value.length, this.el.value.length)
+            this.el.dispatchEvent(new Event("input", {bubbles: true}))
+          })
+        }
+      }
+    </script>
+    """
+  end
+
+  attr :node, :map, required: true
+  attr :drafts, :map, required: true
   attr :colors, :list, required: true
 
   @doc "Campos de edição de um cronômetro (nome, duração, descrição, cor, remover e pronto)."
@@ -57,20 +109,7 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
         aria-label="Tipo (planos só aceitam countdown)"
         class="h-10 w-32 rounded-lg border border-base-300 bg-base-200 px-3 text-sm opacity-80"
       />
-      <input
-        id={"duration-#{@node["id"]}"}
-        name={"nodes[#{@node["id"]}][duration]"}
-        value={Map.get(@drafts, @node["id"], clock(@node["duration_ms"]))}
-        phx-debounce="blur"
-        inputmode="numeric"
-        aria-label="Duração (mm:ss)"
-        aria-invalid={to_string(Map.has_key?(@drafts, @node["id"]))}
-        autocomplete="off"
-        class={[
-          "h-10 w-24 rounded-lg border bg-base-100 px-3 text-center font-mono font-semibold",
-          if(Map.has_key?(@drafts, @node["id"]), do: "border-error", else: "border-base-300")
-        ]}
-      />
+      <.duration_input node={@node} drafts={@drafts} />
     </div>
     <p
       :if={Map.has_key?(@drafts, @node["id"])}
@@ -117,13 +156,15 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
   attr :id, :string, required: true
   attr :current, :string, required: true
   attr :colors, :list, required: true
+  attr :size, :string, default: "size-6"
+  attr :prefix, :string, default: "color"
 
   def swatches(assigns) do
     ~H"""
     <div class="flex items-center gap-2">
       <button
         :for={color <- @colors}
-        id={"color-#{@id}-#{color}"}
+        id={"#{@prefix}-#{@id}-#{color}"}
         type="button"
         phx-click="set_color"
         phx-value-id={@id}
@@ -131,7 +172,8 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
         aria-label={Palette.label(color)}
         aria-pressed={to_string(color == @current)}
         class={[
-          "size-6 rounded-lg transition",
+          @size,
+          "rounded-lg transition",
           color == @current && "ring-2 ring-primary ring-offset-2 ring-offset-base-100"
         ]}
         style={"background: #{Palette.hex(color)}"}

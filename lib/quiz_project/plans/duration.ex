@@ -2,41 +2,49 @@ defmodule QuizProject.Plans.Duration do
   @moduledoc "Conversão entre milissegundos e o texto digitado/exibido (`40`, `1:30`, `1:05:00`)."
 
   @doc """
-  Interpreta `"40"` (segundos), `"1:30"` (m:ss) ou `"1:05:00"` (h:mm:ss).
-  Devolve `{:ok, ms}` ou `:error`.
+  Interpreta o texto do campo de duração. Devolve `{:ok, ms}` ou `:error`.
+
+    * só dígitos: comportamento de input numérico, os dígitos entram da
+      direita para a esquerda (`30` = 0:30, `100` = 1:00, `230` = 2:30,
+      `10000` = 1:00:00)
+    * com dois pontos: `1:30` (m:ss) ou `1:05:00` (h:mm:ss)
+
+  Minutos ou segundos acima de 59 são somados (`90` = 1:30, `1:75` = 2:15).
   """
   def parse(text) when is_binary(text) do
-    parts = text |> String.trim() |> String.split(":")
+    trimmed = String.trim(text)
 
-    with true <- length(parts) in 1..3,
-         {:ok, nums} <- to_ints(parts),
-         true <- tail_in_range?(nums) do
-      seconds =
-        case nums do
-          [s] -> s
-          [m, s] -> m * 60 + s
-          [h, m, s] -> h * 3600 + m * 60 + s
-        end
-
-      {:ok, seconds * 1000}
-    else
-      _ -> :error
+    cond do
+      Regex.match?(~r/^\d{1,8}$/, trimmed) -> {:ok, positional(trimmed) * 1000}
+      String.contains?(trimmed, ":") -> parse_colons(trimmed)
+      true -> :error
     end
   end
 
   def parse(_), do: :error
 
-  defp to_ints(parts) do
-    Enum.reduce_while(parts, {:ok, []}, fn part, {:ok, acc} ->
-      case Integer.parse(part) do
-        {n, ""} when n >= 0 -> {:cont, {:ok, acc ++ [n]}}
-        _ -> {:halt, :error}
-      end
-    end)
+  defp positional(digits) do
+    {head, seconds} = String.split_at(digits, -2)
+    {hours, minutes} = String.split_at(head, -2)
+    to_int(hours) * 3600 + to_int(minutes) * 60 + to_int(seconds)
   end
 
-  defp tail_in_range?([_]), do: true
-  defp tail_in_range?([_ | rest]), do: Enum.all?(rest, &(&1 < 60))
+  defp to_int(""), do: 0
+  defp to_int(text), do: String.to_integer(text)
+
+  defp parse_colons(text) do
+    parts = String.split(text, ":")
+
+    with true <- length(parts) in 2..3,
+         true <- Enum.all?(parts, &Regex.match?(~r/^\d{1,6}$/, &1)) do
+      case Enum.map(parts, &String.to_integer/1) do
+        [m, s] -> {:ok, (m * 60 + s) * 1000}
+        [h, m, s] -> {:ok, (h * 3600 + m * 60 + s) * 1000}
+      end
+    else
+      _ -> :error
+    end
+  end
 
   @doc "Formato de campo e de linha: `00:40`, `02:00`, `1:05:00`."
   def clock(ms) when is_integer(ms) do

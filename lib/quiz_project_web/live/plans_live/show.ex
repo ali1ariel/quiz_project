@@ -68,7 +68,9 @@ defmodule QuizProjectWeb.PlansLive.Show do
             >
               Cronômetros / Planos
             </.link>
-            <h1 id="plan-title" class="mt-1 text-3xl font-bold tracking-tight">{@plan.name}</h1>
+            <h1 id="plan-title" class="mt-1 text-2xl font-bold sm:text-3xl tracking-tight">
+              {@plan.name}
+            </h1>
             <p :if={@plan.description} id="plan-description" class="mt-1 text-sm opacity-70">
               {@plan.description}
             </p>
@@ -76,7 +78,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
           <div class="flex items-center gap-4">
             <div class="text-right">
               <p class="text-xs font-bold uppercase tracking-[0.08em] opacity-70">Total</p>
-              <p id="plan-total" class="font-mono text-3xl font-semibold tabular-nums">
+              <p id="plan-total" class="font-mono text-2xl font-semibold sm:text-3xl tabular-nums">
                 {short(@total_ms)}
               </p>
             </div>

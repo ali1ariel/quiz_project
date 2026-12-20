@@ -196,7 +196,7 @@ defmodule QuizProjectWeb.PlansLiveTest do
     end
   end
 
-  describe "edição no mobile (um nível por vez)" do
+  describe "edição no mobile (árvore compacta e edição em tela cheia)" do
     setup %{conn: conn, user: user} do
       plan = plan_for(user)
       {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
@@ -204,48 +204,27 @@ defmodule QuizProjectWeb.PlansLiveTest do
       %{view: view}
     end
 
-    test "troca a árvore pelos níveis: raiz com dropdowns e botão Editar", %{view: view} do
+    test "mostra o plano inteiro numa tela, sem a árvore de desktop", %{view: view} do
       refute has_element?(view, "#plan-tree")
-      assert has_element?(view, "#plan-level")
-      assert has_element?(view, "#node-serie")
-      assert has_element?(view, "#node-descanso")
-      assert has_element?(view, "#peek-tabata")
-      refute has_element?(view, "#node-tabata")
+      assert has_element?(view, "#plan-mobile #node-serie")
+      assert has_element?(view, "#plan-mobile #node-tabata")
+      assert has_element?(view, "#plan-mobile #node-foco")
+      assert has_element?(view, "#add-timer-root")
+      assert has_element?(view, "#add-block-root")
+      refute has_element?(view, "#item-editor")
     end
 
-    test "dropdown recolhe só a leitura do bloco", %{view: view} do
+    test "chevron recolhe o conteúdo do bloco", %{view: view} do
       view |> element("#toggle-serie") |> render_click()
-      refute has_element?(view, "#peek-tabata")
+      refute has_element?(view, "#node-tabata")
+      assert has_element?(view, "#node-serie")
     end
 
-    test "Editar abre o bloco, com repetição e volta", %{view: view} do
-      view |> element("#open-serie") |> render_click()
+    test "tocar num cronômetro abre a edição em tela cheia e Pronto fecha", %{view: view} do
+      view |> element("#open-descanso") |> render_click()
 
-      assert has_element?(view, "#level-trail", "Plano › Série")
-      assert has_element?(view, "#repeat-serie", "5")
-      assert has_element?(view, "#node-tabata")
-
-      view |> element("#repeat-inc-serie") |> render_click()
-      assert has_element?(view, "#repeat-serie", "6")
-      assert has_element?(view, "#plan-total", "8:00")
-
-      view |> element("#open-tabata") |> render_click()
-      assert has_element?(view, "#level-trail", "Plano › Série › Tabata")
-      assert has_element?(view, "#node-foco")
-
-      view |> element("#level-back") |> render_click()
-      assert has_element?(view, "#level-trail", "Plano › Série")
-
-      view |> element("#level-back") |> render_click()
-      refute has_element?(view, "#level-back")
-      assert has_element?(view, "#node-descanso")
-    end
-
-    test "tocar num cronômetro abre a folha de edição e Pronto fecha", %{view: view} do
-      view |> element("#select-descanso") |> render_click()
-
-      assert has_element?(view, "#timer-sheet")
-      assert has_element?(view, "#mode-descanso[disabled]")
+      assert has_element?(view, "#item-editor")
+      assert has_element?(view, "#mode-descanso")
 
       view
       |> form("#plan-form", nodes: %{"descanso" => %{"duration" => "1:00"}})
@@ -253,24 +232,38 @@ defmodule QuizProjectWeb.PlansLiveTest do
 
       assert has_element?(view, "#plan-total", "6:00")
 
-      view |> element("#editor-done-descanso") |> render_click()
-      refute has_element?(view, "#timer-sheet")
+      view |> element("#editor-done") |> render_click()
+      refute has_element?(view, "#item-editor")
     end
 
-    test "bloco aberto tem Duplicar no menu e o foco some se o bloco for removido", %{view: view} do
+    test "tocar num bloco edita a repetição", %{view: view} do
       view |> element("#open-serie") |> render_click()
-      view |> element("#open-tabata") |> render_click()
-      assert has_element?(view, "#duplicate-tabata", "Duplicar")
 
-      view |> element("#remove-tabata") |> render_click()
-      refute has_element?(view, "#level-back")
-      assert has_element?(view, "#plan-level")
+      assert has_element?(view, "#item-editor #repeat-serie", "5")
+      view |> element("#repeat-inc-serie") |> render_click()
+      assert has_element?(view, "#repeat-serie", "6")
+      assert has_element?(view, "#plan-total", "8:00")
+    end
+
+    test "deslizar revela Duplicar e Remover", %{view: view} do
+      view |> element("#swipe-duplicate-serie") |> render_click()
+      assert has_element?(view, "#node-serie")
+      assert Enum.count(Regex.scan(~r/id="open-[^"]+"/, render(view))) > 6
+
+      view |> element("#swipe-remove-descanso") |> render_click()
+      refute has_element?(view, "#node-descanso")
+    end
+
+    test "remover o item aberto fecha a edição", %{view: view} do
+      view |> element("#open-descanso") |> render_click()
+      view |> element("#editor-remove-descanso") |> render_click()
+      refute has_element?(view, "#item-editor")
     end
 
     test "voltar à largura de desktop traz a árvore de volta", %{view: view} do
       render_hook(view, "viewport", %{"mobile" => false})
       assert has_element?(view, "#plan-tree")
-      refute has_element?(view, "#plan-level")
+      refute has_element?(view, "#plan-mobile")
     end
   end
 
