@@ -129,7 +129,8 @@ defmodule QuizProjectWeb.Router do
       on_mount: [
         {QuizProjectWeb.UserAuth, :ensure_authenticated},
         {QuizProjectWeb.UserAuth, :notify_attempts},
-        {QuizProjectWeb.UserAuth, :notify_loose_captures}
+        {QuizProjectWeb.UserAuth, :notify_loose_captures},
+        {QuizProjectWeb.UserAuth, :notify_running_plan}
       ] do
       live "/dashboard", DashboardLive
       live "/today", KanbanLive
@@ -143,6 +144,10 @@ defmodule QuizProjectWeb.Router do
       # motivo dos grupos abaixo: o roteador casa na ordem declarada.
       live "/settings/products/new", SettingsLive.ProductForm, :new
       live "/settings/products/:id/edit", SettingsLive.ProductForm, :edit
+
+      # Rotinas ficam em Configurações, fora do Kanban/Prioridades, de propósito.
+      live "/settings/routines/new", SettingsLive.RoutineForm, :new
+      live "/settings/routines/:id/edit", SettingsLive.RoutineForm, :edit
       live "/quiz/:version_id/edit", QuizEditorLive
       live "/quiz/:quiz_id/manage", QuizManageLive
       live "/quiz/:quiz_id/evolution", QuizEvolutionLive

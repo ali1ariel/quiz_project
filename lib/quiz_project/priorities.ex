@@ -48,6 +48,7 @@ defmodule QuizProject.Priorities do
     resource Habit
     resource HabitOverride
     resource WalletEntry
+    resource QuizProject.Priorities.ActivityPlan
     resource PointDefaults
   end
 
@@ -788,8 +789,10 @@ defmodule QuizProject.Priorities do
   @doc """
   Atividades entre `from_date` e `to_date` (inclusive) — hábito e evento
   pelo dia marcado (`logical_date`, para o evento independente de já ter
-  sido resolvido ou não: é a data real do compromisso), o resto pelo dia
-  em que foi resolvido (`resolved_date`). Base do Calendário
+  sido resolvido ou não: é a data real do compromisso), tarefa avulsa presa
+  a item e ainda em aberto também pelo `logical_date` (o dia a que ela
+  pertence até ser resolvida) e a avulsa já resolvida pelo dia em que foi
+  resolvida (`resolved_date`). Base do Calendário
   (`KanbanLive.Calendar`); uma consulta cobre o mês inteiro, agrupamento
   por dia fica por conta de quem chama.
   """
@@ -799,6 +802,8 @@ defmodule QuizProject.Priorities do
       user_id == ^user_id and
         ((not is_nil(habit_id) and logical_date >= ^from_date and logical_date <= ^to_date) or
            (kind == :evento and logical_date >= ^from_date and logical_date <= ^to_date) or
+           (kind != :evento and is_nil(habit_id) and not is_nil(item_id) and flow != :feito and
+              logical_date >= ^from_date and logical_date <= ^to_date) or
            (kind != :evento and is_nil(habit_id) and flow == :feito and
               resolved_date >= ^from_date and resolved_date <= ^to_date))
     )
@@ -829,6 +834,22 @@ defmodule QuizProject.Priorities do
     |> Ash.Query.filter(
       user_id == ^user_id and status == :pendente and kind == :evento and logical_date >= ^from
     )
+    |> Ash.read!(authorize?: false)
+  end
+
+  @doc """
+  Avulsas presas a uma prioridade ainda em aberto com `logical_date` antes de
+  `before` — o que sobrou de dias passados. Hábito e evento ficam de fora:
+  o hábito vence sozinho e o evento tem data fixa.
+  """
+  def list_overdue_activities(%{id: user_id}, before) do
+    Activity
+    |> Ash.Query.filter(
+      user_id == ^user_id and kind != :evento and is_nil(habit_id) and not is_nil(item_id) and
+        flow != :feito and logical_date < ^before
+    )
+    |> Ash.Query.sort(logical_date: :asc, position: :asc)
+    |> Ash.Query.load(item: [:category])
     |> Ash.read!(authorize?: false)
   end
 
@@ -1187,11 +1208,26 @@ defmodule QuizProject.Priorities do
   prioridade misturados, mais recente primeiro — base da seção "Logs do
   dia" do Calendário (`QuizProjectWeb.KanbanLive.Calendar`).
   """
-  def list_history_logs_for_date(%{id: user_id}, date) do
+  def list_history_logs_for_date(%{id: user_id}, date, category_id \\ nil) do
     HistoryLog
     |> Ash.Query.filter(user_id == ^user_id and logical_date == ^date)
+    |> filter_logs_by_category(category_id)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.read!(authorize?: false)
+  end
+
+  # Categoria principal de quem o log aponta: a própria categoria, o item, ou
+  # o item da atividade (direto ou, em instância de hábito, o do hábito).
+  # Categoria secundária de um item não conta de propósito.
+  defp filter_logs_by_category(query, nil), do: query
+
+  defp filter_logs_by_category(query, category_id) do
+    Ash.Query.filter(
+      query,
+      category_id == ^category_id or item.category_id == ^category_id or
+        activity.item.category_id == ^category_id or
+        activity.habit.item.category_id == ^category_id
+    )
   end
 
   @doc """
@@ -1229,9 +1265,10 @@ defmodule QuizProject.Priorities do
   de atividade de propósito: esse já tem lugar próprio, a seção "Logs do
   dia" do Calendário do Kanban.
   """
-  def list_priorities_history(%{id: user_id}) do
+  def list_priorities_history(%{id: user_id}, category_id \\ nil) do
     HistoryLog
     |> Ash.Query.filter(user_id == ^user_id and (not is_nil(category_id) or not is_nil(item_id)))
+    |> filter_logs_by_category(category_id)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(@priorities_history_limit)
     |> Ash.read!(authorize?: false)

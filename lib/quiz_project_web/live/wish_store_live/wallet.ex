@@ -46,6 +46,7 @@ defmodule QuizProjectWeb.WishStoreLive.Wallet do
       flash={@flash}
       current_user={@current_user}
       loose_captures_count={@loose_captures_count}
+      running_plan={@running_plan}
       active_nav={:wish_store}
     >
       <div class="space-y-6">

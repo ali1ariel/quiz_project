@@ -6,10 +6,11 @@ defmodule QuizProjectWeb.SettingsLive do
   alias QuizProject.Accounts
   alias QuizProject.GoogleCalendar
   alias QuizProject.Priorities
+  alias QuizProject.Routines
   alias QuizProject.Store
   alias QuizProjectWeb.WishStoreLive.Components, as: StoreComponents
 
-  @tabs ~w(profile security tokens calendar store)
+  @tabs ~w(profile security tokens calendar store routines)
   @store_tabs ~w(gift_card products defaults)
 
   @impl true
@@ -20,6 +21,7 @@ defmodule QuizProjectWeb.SettingsLive do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      running_plan={@running_plan}
       active_nav={:account}
       wide
     >
@@ -87,6 +89,16 @@ defmodule QuizProjectWeb.SettingsLive do
             >
               <.icon name="hero-gift" class="size-5" />
               <span>Loja</span>
+            </button>
+            <button
+              id="settings-tab-routines"
+              type="button"
+              phx-click="switch_tab"
+              phx-value-tab="routines"
+              class={tab_class(@tab == "routines")}
+            >
+              <.icon name="hero-queue-list" class="size-5" />
+              <span>Rotinas</span>
             </button>
           </nav>
         </aside>
@@ -417,6 +429,56 @@ defmodule QuizProjectWeb.SettingsLive do
             </div>
           </section>
 
+          <section :if={@tab == "routines"} id="routines-settings" class="space-y-5">
+            <div class="rounded-3xl border border-base-300 bg-base-200 p-3 shadow-sm sm:p-5">
+              <div class="flex items-center justify-between gap-4 px-3 pt-2">
+                <div>
+                  <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Rotinas</h2>
+                  <p class="mt-1 text-xs opacity-70">
+                    Roteiros com o que usam (plano, prioridade, livro...), para uma IA via MCP ou você seguirem.
+                  </p>
+                </div>
+                <.link
+                  id="new-routine"
+                  navigate={~p"/settings/routines/new"}
+                  class="btn btn-primary btn-sm gap-1.5 rounded-full"
+                >
+                  <.icon name="hero-plus" class="size-4" /> Nova rotina
+                </.link>
+              </div>
+
+              <div id="routine-list" phx-update="stream" class="mt-2 space-y-2">
+                <div
+                  id="routines-empty"
+                  class="hidden only:block rounded-2xl border border-dashed border-base-300 px-6 py-12 text-center"
+                >
+                  <p class="font-semibold">Nenhuma rotina cadastrada</p>
+                  <p class="mt-1 text-sm opacity-70">Crie uma para começar.</p>
+                </div>
+
+                <article
+                  :for={{dom_id, routine} <- @streams.routines}
+                  id={dom_id}
+                  class="flex items-center gap-4 rounded-2xl px-4 py-4 transition hover:bg-base-200"
+                >
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate font-semibold">{routine.name}</p>
+                    <p class="mt-1 truncate text-xs opacity-70">
+                      {length(routine.associations)} associações
+                    </p>
+                  </div>
+                  <.link
+                    id={"edit-routine-#{routine.id}"}
+                    navigate={~p"/settings/routines/#{routine.id}/edit"}
+                    class="shrink-0 rounded-full px-4 py-2 text-sm font-semibold text-primary transition hover:bg-primary/10"
+                  >
+                    Editar
+                  </.link>
+                </article>
+              </div>
+            </div>
+          </section>
+
           <section :if={@tab == "store"} id="store-settings" class="space-y-5">
             <nav
               id="store-subtabs"
@@ -688,7 +750,8 @@ defmodule QuizProjectWeb.SettingsLive do
      |> assign(:point_defaults_form, point_defaults_form(Priorities.get_point_defaults(user)))
      |> assign(:store_tab, store_tab_from_params(params))
      |> stream(:api_tokens, tokens, dom_id: &"api-token-#{&1.id}")
-     |> stream(:store_products, Store.list_products(user), dom_id: &"store-product-#{&1.id}")}
+     |> stream(:store_products, Store.list_products(user), dom_id: &"store-product-#{&1.id}")
+     |> stream(:routines, Routines.list_routines(user), dom_id: &"routine-#{&1.id}")}
   end
 
   @impl true
@@ -703,6 +766,7 @@ defmodule QuizProjectWeb.SettingsLive do
   def handle_event("switch_tab", %{"tab" => tab}, socket) when tab in @tabs do
     socket = assign(socket, :tab, tab)
     socket = if tab == "store", do: refresh_store_products(socket), else: socket
+    socket = if tab == "routines", do: refresh_routines(socket), else: socket
     {:noreply, socket}
   end
 
@@ -856,6 +920,12 @@ defmodule QuizProjectWeb.SettingsLive do
   # foi computado (e descartado) na primeira renderização.
   defp refresh_store_products(socket) do
     stream(socket, :store_products, Store.list_products(socket.assigns.current_user), reset: true)
+  end
+
+  # Mesmo motivo de `refresh_store_products/1`: a stream das rotinas nasce
+  # dentro de uma seção fechada e precisa ser re-empurrada ao abrir a aba.
+  defp refresh_routines(socket) do
+    stream(socket, :routines, Routines.list_routines(socket.assigns.current_user), reset: true)
   end
 
   defp parse_positive_int(value) when is_binary(value) do

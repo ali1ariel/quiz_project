@@ -143,4 +143,31 @@ defmodule QuizProject.Clocks.EngineTest do
       assert {:error, :not_active} = Engine.seek(clock(%{status: :finished}), 1_000, @now)
     end
   end
+
+  describe "conclude" do
+    test "rodando guarda o decorrido real, sem chegar à duração" do
+      running = clock(%{status: :running, accumulated_ms: 2_000, running_since: @now})
+
+      assert {:ok, %{status: :finished, accumulated_ms: 5_000, running_since: nil}} =
+               Engine.conclude(running, DateTime.add(@now, 3, :second))
+    end
+
+    test "pausado conclui com o acumulado" do
+      paused = clock(%{status: :paused, accumulated_ms: 4_000})
+
+      assert {:ok, %{status: :finished, accumulated_ms: 4_000}} = Engine.conclude(paused, @now)
+    end
+
+    test "countdown já vencido conclui na duração, como um fim normal" do
+      running = clock(%{status: :running, accumulated_ms: 0, running_since: @now})
+
+      assert {:ok, %{status: :finished, accumulated_ms: 10_000}} =
+               Engine.conclude(running, DateTime.add(@now, 99, :second))
+    end
+
+    test "parado ou já concluído não conclui" do
+      assert {:error, :not_active} = Engine.conclude(clock(%{status: :idle}), @now)
+      assert {:error, :not_active} = Engine.conclude(clock(%{status: :finished}), @now)
+    end
+  end
 end

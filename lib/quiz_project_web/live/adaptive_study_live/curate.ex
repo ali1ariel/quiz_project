@@ -564,6 +564,7 @@ defmodule QuizProjectWeb.AdaptiveStudyLive.Curate do
       flash={@flash}
       current_user={@current_user}
       loose_captures_count={@loose_captures_count}
+      running_plan={@running_plan}
       active_nav={:adaptive_study}
       wide={true}
     >

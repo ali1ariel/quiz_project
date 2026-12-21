@@ -53,6 +53,8 @@ defmodule QuizProjectWeb.McpTest do
                "serverInfo" => %{"name" => "quiz_project"}
              }
            } = response
+
+    assert response["result"]["instructions"] =~ "list_routines"
   end
 
   test "usa a versão padrão quando a solicitada não é suportada", %{conn: conn} do
@@ -80,23 +82,56 @@ defmodule QuizProjectWeb.McpTest do
     names = Enum.map(response["result"]["tools"], & &1["name"])
 
     assert names == [
+             "add_routine_association",
+             "archive_habit",
+             "clear_activity_snooze",
+             "create_activity",
+             "create_activity_task",
+             "create_category",
+             "create_habit",
+             "create_priority",
              "create_product",
              "create_question",
              "create_quiz",
              "create_quiz_draft",
+             "create_routine",
+             "delete_activity_task",
              "delete_question",
+             "delete_routine",
              "export_plan",
+             "get_book",
+             "get_category_summary",
+             "get_day_summary",
              "get_metrics",
              "get_quiz",
+             "get_quiz_performance",
              "get_quiz_version",
+             "get_routine",
              "import_plan",
              "import_quiz",
+             "link_activity_plan",
+             "list_activities",
+             "list_activity_tasks",
+             "list_books",
+             "list_categories",
+             "list_habits",
+             "list_overdue_activities",
+             "list_plan_sessions",
              "list_plans",
              "list_quizzes",
+             "list_routines",
              "publish_quiz_version",
+             "remove_routine_association",
+             "reschedule_event",
+             "set_activity_status",
              "set_quiz_active",
+             "snooze_activity",
+             "toggle_activity_task",
+             "unlink_activity_plan",
+             "update_activity",
              "update_question",
              "update_quiz_version",
+             "update_routine",
              "validate_quiz_version"
            ]
 

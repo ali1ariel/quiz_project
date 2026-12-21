@@ -41,7 +41,9 @@ defmodule QuizProjectWeb.PlansLive.Run do
          sound?: true,
          wake?: true,
          focus?: false,
-         queue_open?: false
+         queue_open?: false,
+         side_tab: :queue,
+         activities: Run.activities(plan.id, socket.assigns.current_user)
        )
        |> put_snapshot(snapshot)}
     else
@@ -90,6 +92,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
   @impl true
   def handle_event("play", _params, socket), do: command(socket, &Clocks.play/1)
   def handle_event("pause", _params, socket), do: command(socket, &Clocks.pause/1)
+  def handle_event("conclude", _params, socket), do: command(socket, &Clocks.conclude/1)
 
   def handle_event("reset", _params, socket) do
     socket = assign(socket, queue_open?: false)
@@ -145,14 +148,45 @@ defmodule QuizProjectWeb.PlansLive.Run do
     end
   end
 
-  def handle_event("toggle_sound", _params, socket),
-    do: {:noreply, update(socket, :sound?, &(not &1))}
+  # O mudo vale para o aparelho todo (`localStorage`, lido pelo hook): o servidor
+  # só espelha a escolha para desenhar o botão.
+  def handle_event("toggle_sound", _params, socket) do
+    on? = not socket.assigns.sound?
+
+    {:noreply,
+     socket
+     |> assign(:sound?, on?)
+     |> push_event("plan_sound", %{on: on?})}
+  end
+
+  def handle_event("sound_pref", %{"on" => on?}, socket) when is_boolean(on?),
+    do: {:noreply, assign(socket, :sound?, on?)}
 
   def handle_event("toggle_wake", _params, socket),
     do: {:noreply, update(socket, :wake?, &(not &1))}
 
   def handle_event("toggle_focus", _params, socket),
     do: {:noreply, update(socket, :focus?, &(not &1))}
+
+  def handle_event("side_tab", %{"tab" => tab}, socket) when tab in ~w(queue activities) do
+    {:noreply,
+     assign(socket,
+       side_tab: String.to_existing_atom(tab),
+       activities: Run.activities(socket.assigns.plan.id, socket.assigns.current_user)
+     )}
+  end
+
+  def handle_event("activity", %{"id" => id}, socket) do
+    %{plan: plan, current_user: user} = socket.assigns
+    Run.toggle_activity(plan.id, id, user)
+    {:noreply, assign(socket, :activities, Run.activities(plan.id, user))}
+  end
+
+  def handle_event("task", %{"activity" => activity, "task" => task}, socket) do
+    %{plan: plan, current_user: user} = socket.assigns
+    Run.toggle_task(plan.id, activity, task, user)
+    {:noreply, assign(socket, :activities, Run.activities(plan.id, user))}
+  end
 
   def handle_event("toggle_queue", _params, socket),
     do: {:noreply, update(socket, :queue_open?, &(not &1))}
@@ -161,6 +195,10 @@ defmodule QuizProjectWeb.PlansLive.Run do
   def handle_info({:clock_updated, snapshot}, socket) do
     {:noreply, put_snapshot(socket, snapshot)}
   end
+
+  # O atalho da barra não aparece na própria tela da execução.
+  defp other_run(%{plan_id: id}, %{id: id}), do: nil
+  defp other_run(run, _plan), do: run
 
   defp command(socket, fun) do
     case fun.(socket.assigns.snapshot.id) do
@@ -198,6 +236,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      running_plan={other_run(@running_plan, @plan)}
       active_nav={:plans}
     >
       <div id="plan-run" class="mx-auto max-w-6xl space-y-5">
@@ -211,16 +250,26 @@ defmodule QuizProjectWeb.PlansLive.Run do
               {@plan.name}
             </.link>
           </div>
-          <button
-            :if={@status in [:running, :paused]}
-            id="run-reset"
-            type="button"
-            phx-click="reset"
-            data-confirm="Encerrar a execução e voltar ao início?"
-            class="inline-flex h-11 items-center rounded-xl border border-base-300 px-5 text-sm font-semibold transition hover:border-primary hover:text-primary"
-          >
-            Encerrar execução
-          </button>
+          <div :if={@status in [:running, :paused]} class="flex flex-wrap items-center gap-2">
+            <button
+              id="run-conclude"
+              type="button"
+              phx-click="conclude"
+              data-confirm="Concluir o plano agora? Ele fica registrado como concluído antes do fim."
+              class="inline-flex h-11 items-center rounded-xl bg-success/15 px-5 text-sm font-semibold text-success transition hover:bg-success/25"
+            >
+              Concluir plano
+            </button>
+            <button
+              id="run-reset"
+              type="button"
+              phx-click="reset"
+              data-confirm="Encerrar a execução e voltar ao início?"
+              class="inline-flex h-11 items-center rounded-xl border border-base-300 px-5 text-sm font-semibold transition hover:border-primary hover:text-primary"
+            >
+              Encerrar execução
+            </button>
+          </div>
         </div>
 
         <%= cond do %>
@@ -232,6 +281,15 @@ defmodule QuizProjectWeb.PlansLive.Run do
             {running(assigns)}
         <% end %>
       </div>
+
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".PlanDoneSeen">
+        // Abrir a tela final dispensa o atalho "Plano concluído" da barra.
+        export default {
+          mounted() {
+            localStorage.setItem("quiz:plan-done-seen", this.el.dataset.clockId)
+          }
+        }
+      </script>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".PlanRun">
         // Formato, bip e tela acesa vêm de `assets/js/timer.js` (`window.QuizTimer`),
@@ -245,6 +303,11 @@ defmodule QuizProjectWeb.PlansLive.Run do
             this.beeper = window.QuizTimer.beeper()
             this.wakeLock = window.QuizTimer.wakeLock()
             this.lastPush = 0
+            // Mudo compartilhado com o atalho da barra (mesmo `localStorage`).
+            this.handleEvent("plan_sound", ({on}) =>
+              localStorage.setItem("quiz:plan-sound", on ? "on" : "off")
+            )
+            this.pushEvent("sound_pref", {on: localStorage.getItem("quiz:plan-sound") !== "off"})
             this.syncFromDataset()
             this.interval = setInterval(() => this.tick(), 250)
             this.onVisible = () => {
@@ -422,6 +485,8 @@ defmodule QuizProjectWeb.PlansLive.Run do
         elapsed_ms={@elapsed_ms}
         total_ms={@total_ms}
         queue={@queue}
+        tab={@side_tab}
+        activities={@activities}
       />
       <.sheet
         :if={@queue_open?}
@@ -539,6 +604,13 @@ defmodule QuizProjectWeb.PlansLive.Run do
 
   defp done(assigns) do
     ~H"""
+    <div
+      id="run-done-seen"
+      phx-hook=".PlanDoneSeen"
+      data-clock-id={@snapshot.id}
+      class="hidden"
+    >
+    </div>
     <section
       id="run-done"
       class="mx-auto flex max-w-2xl flex-col items-center gap-5 rounded-[2rem] border border-base-300 bg-base-100 px-5 py-10 text-center shadow-sm sm:px-10"
@@ -550,6 +622,13 @@ defmodule QuizProjectWeb.PlansLive.Run do
         <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Plano concluído</h1>
         <p class="mt-2 opacity-70">{@plan.name}</p>
       </div>
+      <p
+        :if={@finished_run && @finished_run.session.outcome == :concluded}
+        id="run-done-early"
+        class="rounded-full bg-info/15 px-4 py-1.5 text-sm font-semibold text-info"
+      >
+        Concluído antes do fim · {short(@finished_run.session.elapsed_ms)} de {short(@total_ms)}
+      </p>
       <dl id="run-done-stats" class="grid w-full grid-cols-3 gap-3">
         <div class="rounded-2xl bg-base-200 p-4 text-left">
           <dd class="font-mono text-2xl font-semibold tabular-nums sm:text-3xl">

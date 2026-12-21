@@ -1,5 +1,11 @@
 defmodule QuizProjectWeb.Mcp.Tools do
-  @moduledoc "Ferramentas MCP que espelham os endpoints JSON de /api/v1."
+  @moduledoc """
+  Ferramentas MCP. As de quiz, plano, loja e métricas espelham os endpoints
+  JSON de /api/v1; as de rotinas, prioridades e estudo vivem em módulos
+  próprios (`@extensions`), cada um com `definitions/0` e `run/3`.
+  """
+
+  import QuizProjectWeb.Mcp.Result
 
   alias QuizProject.Metrics
   alias QuizProject.Plans
@@ -7,6 +13,17 @@ defmodule QuizProjectWeb.Mcp.Tools do
   alias QuizProject.Quizzes
   alias QuizProject.Store
   alias QuizProjectWeb.Api.{Params, Serializer}
+
+  alias QuizProjectWeb.Mcp.{
+    DayTools,
+    HabitTools,
+    PlanTools,
+    PriorityTools,
+    RoutineTools,
+    StudyTools
+  }
+
+  @extensions [RoutineTools, PriorityTools, DayTools, HabitTools, PlanTools, StudyTools]
 
   @write_scope "quizzes:write"
   @publish_scope "quizzes:publish"
@@ -222,7 +239,7 @@ defmodule QuizProjectWeb.Mcp.Tools do
 
   @doc "Definições no formato esperado por tools/list."
   def definitions do
-    @tools
+    all_tools()
     |> Enum.sort_by(fn {name, _tool} -> name end)
     |> Enum.map(fn {name, tool} ->
       %{
@@ -245,13 +262,24 @@ defmodule QuizProjectWeb.Mcp.Tools do
   domínio, com `isError: true`) ou `{:error, :unknown_tool}`.
   """
   def call(name, args, user, scopes) do
-    with {:ok, tool} <- Map.fetch(@tools, name),
+    with {:ok, tool} <- Map.fetch(all_tools(), name),
          :ok <- check_scope(tool, scopes),
          :ok <- check_required(tool, args) do
-      {:ok, run(name, args, user)}
+      {:ok, run_tool(name, args, user)}
     else
       :error -> {:error, :unknown_tool}
       {:tool_error, result} -> {:ok, result}
+    end
+  end
+
+  defp all_tools do
+    Enum.reduce(@extensions, @tools, fn module, acc -> Map.merge(acc, module.definitions()) end)
+  end
+
+  defp run_tool(name, args, user) do
+    case Enum.find(@extensions, &Map.has_key?(&1.definitions(), name)) do
+      nil -> run(name, args, user)
+      module -> module.run(name, args, user)
     end
   end
 
@@ -433,53 +461,4 @@ defmodule QuizProjectWeb.Mcp.Tools do
   defp run(_name, _args, _user), do: validation(["argumentos inválidos"])
 
   defp plan_owner(user), do: "user:#{user.id}"
-
-  defp ok(data) do
-    %{
-      content: [%{type: "text", text: Jason.encode!(data)}],
-      structuredContent: data,
-      isError: false
-    }
-  end
-
-  # Espelha o mapeamento de erros de QuizProjectWeb.Api.Response.
-  defp domain_error(error) when error in [:unauthorized, :not_found, :question_not_found] do
-    tool_error(%{code: "not_found", message: "Recurso não encontrado"})
-  end
-
-  defp domain_error(:not_draft), do: conflict("version_not_editable")
-  defp domain_error(:no_version), do: conflict("published_version_required")
-
-  defp domain_error(%Ash.Error.Invalid{} = error) do
-    error.errors
-    |> Enum.map(fn
-      %{message: message} when is_binary(message) -> message
-      other -> Exception.message(other)
-    end)
-    |> Enum.uniq()
-    |> validation()
-  end
-
-  defp domain_error(error) when is_binary(error), do: validation([error])
-  defp domain_error(errors) when is_list(errors), do: validation(errors)
-
-  defp domain_error(_error) do
-    tool_error(%{code: "operation_failed", message: "Não foi possível concluir a operação"})
-  end
-
-  defp conflict(code) do
-    tool_error(%{code: code, message: "A operação não é permitida no estado atual"})
-  end
-
-  defp validation(details) do
-    tool_error(%{code: "validation_error", details: details})
-  end
-
-  defp tool_error(error) do
-    %{
-      content: [%{type: "text", text: Jason.encode!(%{error: error})}],
-      structuredContent: %{error: error},
-      isError: true
-    }
-  end
 end

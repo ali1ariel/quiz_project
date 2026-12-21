@@ -312,8 +312,10 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
   attr :elapsed_ms, :integer, required: true
   attr :total_ms, :integer, required: true
   attr :queue, :list, required: true
+  attr :tab, :atom, default: :queue
+  attr :activities, :list, default: []
 
-  @doc "Cartão lateral do desktop: tempos, barra do plano e fila."
+  @doc "Cartão lateral do desktop: tempos, barra do plano, atividades e fila."
   def side(assigns) do
     ~H"""
     <aside
@@ -327,10 +329,65 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
         fraction={@loc.step_elapsed / @loc.step.duration_ms}
         playhead={percent(@elapsed_ms, @total_ms)}
       />
-      <.queue rows={@queue} current={@loc.index} prefix="queue" class="max-h-[26rem]" />
+      <div
+        id="run-side-tabs"
+        role="tablist"
+        class="flex gap-1 rounded-xl bg-base-200 p-1 text-sm font-semibold"
+      >
+        <button
+          id="run-tab-activities"
+          type="button"
+          role="tab"
+          aria-selected={to_string(@tab == :activities)}
+          phx-click="side_tab"
+          phx-value-tab="activities"
+          class={tab_class(@tab == :activities)}
+        >
+          Atividades {Enum.count(@activities, & &1.done?)}/{length(@activities)}
+        </button>
+        <button
+          id="run-tab-queue"
+          type="button"
+          role="tab"
+          aria-selected={to_string(@tab == :queue)}
+          phx-click="side_tab"
+          phx-value-tab="queue"
+          class={tab_class(@tab == :queue)}
+        >
+          Fila
+        </button>
+      </div>
+      <QuizProjectWeb.RunningPlan.activity_list
+        :if={@tab == :activities and @activities != []}
+        id="run-activities"
+        prefix="run"
+        activities={@activities}
+        activity_event="activity"
+        task_event="task"
+        class="max-h-[26rem] overflow-y-auto"
+      />
+      <p
+        :if={@tab == :activities and @activities == []}
+        id="run-activities-empty"
+        class="text-sm opacity-70"
+      >
+        Nenhuma atividade ligada a este plano.
+      </p>
+      <.queue
+        :if={@tab == :queue}
+        rows={@queue}
+        current={@loc.index}
+        prefix="queue"
+        class="max-h-[26rem]"
+      />
     </aside>
     """
   end
+
+  defp tab_class(true), do: "flex-1 rounded-lg bg-base-100 px-3 py-1.5 shadow-sm"
+
+  defp tab_class(false),
+    do: "flex-1 rounded-lg px-3 py-1.5 opacity-70 transition hover:opacity-100"
 
   attr :elapsed_ms, :integer, required: true
   attr :total_ms, :integer, required: true

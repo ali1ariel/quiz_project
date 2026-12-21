@@ -156,8 +156,12 @@ defmodule QuizProject.Clocks.History do
     from_ms =
       if from == :running, do: Engine.elapsed_ms(clock, ended_at), else: clock.accumulated_ms
 
-    {:close, %{outcome: :completed, ended_at: ended_at, elapsed_ms: attrs.accumulated_ms},
-     event(:finish, ended_at, from_ms, attrs.accumulated_ms)}
+    {:close,
+     %{
+       outcome: finish_outcome(clock, attrs),
+       ended_at: ended_at,
+       elapsed_ms: attrs.accumulated_ms
+     }, event(:finish, ended_at, from_ms, attrs.accumulated_ms)}
   end
 
   defp change(%{status: from} = clock, %{status: :idle}, now) when from in [:running, :paused] do
@@ -168,6 +172,15 @@ defmodule QuizProject.Clocks.History do
   end
 
   defp change(_clock, _attrs, _now), do: :ignore
+
+  # Countdown que vence (ou chega ao fim por seek) fecha com o acumulado igual
+  # à duração; `Engine.conclude/2` fecha antes, com o decorrido real. É essa
+  # diferença que separa `:completed` de `:concluded`.
+  defp finish_outcome(%{duration_ms: duration}, %{accumulated_ms: elapsed})
+       when is_integer(duration) and elapsed < duration,
+       do: :concluded
+
+  defp finish_outcome(_clock, _attrs), do: :completed
 
   defp event(type, at, from_ms, elapsed_ms),
     do: %{type: type, at: at, from_ms: from_ms, elapsed_ms: elapsed_ms}

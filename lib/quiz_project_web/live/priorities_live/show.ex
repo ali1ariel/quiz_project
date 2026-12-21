@@ -46,6 +46,7 @@ defmodule QuizProjectWeb.PrioritiesLive.Show do
       flash={@flash}
       current_user={@current_user}
       loose_captures_count={@loose_captures_count}
+      running_plan={@running_plan}
       active_nav={:priorities}
     >
       <div class="mx-auto max-w-3xl space-y-6">

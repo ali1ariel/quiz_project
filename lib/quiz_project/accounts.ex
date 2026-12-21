@@ -11,7 +11,9 @@ defmodule QuizProject.Accounts do
     "quizzes:publish",
     "study:write",
     "store:write",
-    "plans:write"
+    "plans:write",
+    "routines:write",
+    "priorities:write"
   ]
 
   resources do

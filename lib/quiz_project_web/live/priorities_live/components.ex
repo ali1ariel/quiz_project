@@ -643,6 +643,43 @@ defmodule QuizProjectWeb.PrioritiesLive.Components do
   defp tab_class(true), do: "bg-primary text-primary-content shadow-sm"
   defp tab_class(false), do: "bg-base-200 opacity-70 hover:opacity-100"
 
+  @doc """
+  Filtro por categoria (links, sem formulário): "Todas" mais uma pílula por
+  categoria. `path` é a rota da tela; `params` são os demais parâmetros de
+  URL a manter ao trocar de categoria (ex.: o mês do calendário).
+  """
+  attr :categories, :list, required: true
+  attr :selected_id, :any, default: nil
+  attr :path, :string, required: true
+  attr :params, :map, default: %{}
+
+  def category_filter(assigns) do
+    ~H"""
+    <nav id="category-filter" class="flex flex-wrap gap-2 text-sm font-semibold">
+      <.link
+        id="category-filter-all"
+        patch={filter_href(@path, @params, nil)}
+        class={["rounded-full px-4 py-1.5 transition", tab_class(is_nil(@selected_id))]}
+      >
+        Todas
+      </.link>
+      <.link
+        :for={category <- @categories}
+        id={"category-filter-#{category.id}"}
+        patch={filter_href(@path, @params, category.id)}
+        class={["rounded-full px-4 py-1.5 transition", tab_class(@selected_id == category.id)]}
+      >
+        {category.name}
+      </.link>
+    </nav>
+    """
+  end
+
+  defp filter_href(path, params, category_id) do
+    query = if category_id, do: Map.put(params, :category, category_id), else: params
+    if query == %{}, do: path, else: "#{path}?#{URI.encode_query(query)}"
+  end
+
   @doc "Sub-navegação entre as 3 telas do Kanban (Tela do dia / Próximos dias / Histórico), usada no topo de cada uma."
   attr :active, :atom, required: true
 

@@ -50,7 +50,10 @@ async function load(id) {
 }
 
 // Navegadores só liberam áudio depois de um gesto do usuário.
+let gestured = false
+
 function unlock() {
+  gestured = true
   const ctx = getContext()
   if (ctx && ctx.state === "suspended") ctx.resume()
 }
@@ -90,4 +93,9 @@ async function play(id) {
   window.addEventListener(type, unlock, {passive: true})
 )
 
-export const alarm = {play, preload, stop, unlock}
+// Ainda sem gesto na página: o navegador pode manter o áudio bloqueado.
+function blocked() {
+  return !gestured
+}
+
+export const alarm = {play, preload, stop, unlock, blocked}

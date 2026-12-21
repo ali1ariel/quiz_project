@@ -13,8 +13,30 @@ defmodule QuizProjectWeb.Mcp.Server do
   @supported_protocol_versions ["2025-06-18", "2025-03-26", "2024-11-05"]
 
   @server_info %{name: "quiz_project", title: "Quiz Project", version: "0.1.0"}
-  @instructions "Ferramentas para criar, editar, validar e publicar quizzes " <>
-                  "do usuário autenticado. Espelham a API JSON em /api/v1."
+  @instructions """
+  Quiz Project reúne áreas que se conectam. Mapa:
+
+  - Rotinas: roteiros (instruções) com associações a plano, prioridade, categoria, livro ou quiz. \
+  Comece por list_routines: se o usuário pedir algo que uma rotina cobre, siga as instruções dela. \
+  Associação com open_slot=true é um espaço aberto: descubra o id com a ferramenta de how_to_fill \
+  ou pergunte ao usuário.
+  - Prioridades e Kanban: categorias contêm prioridades; atividades são os cards do dia. \
+  Dia: list_activities (dia ou intervalo), list_overdue_activities, create_activity, \
+  update_activity, set_activity_status (concluir, descartar, reabrir…), snooze_activity, \
+  reschedule_event, checklist (*_activity_task) e vínculo com planos (link_activity_plan). \
+  Estrutura: list_categories, create_category, create_priority. Hábitos: list_habits, \
+  create_habit, archive_habit; marque um hábito como feito com set_activity_status na \
+  today_activity dele. Retrospectiva: get_day_summary e get_category_summary.
+  - Cronômetros: planos de cronômetros em blocos repetíveis. \
+  Ferramentas: list_plans, export_plan, import_plan, list_plan_sessions (execuções e desfechos).
+  - Estudo: livros EPUB com progresso de leitura (list_books, get_book com os capítulos) e \
+  desempenho em quizzes (get_quiz_performance).
+  - Quizzes: criação, edição, validação e publicação. Ferramentas: list_quizzes e demais *_quiz*.
+  - Loja e métricas: create_product e get_metrics.
+
+  Leituras não pedem escopo; escritas pedem (quizzes:write, plans:write, routines:write, \
+  priorities:write, store:write).
+  """
 
   @doc """
   Processa uma mensagem JSON-RPC já decodificada.

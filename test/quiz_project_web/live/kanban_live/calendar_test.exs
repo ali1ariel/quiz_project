@@ -79,7 +79,7 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
       assert html =~ "Marcada errado"
     end
 
-    test "tarefa presa a item ainda pendente não aparece no calendário (só quando resolvida)",
+    test "tarefa presa a item ainda pendente aparece no dia dela, sem botões de correção",
          %{conn: conn, user: user} do
       cat = category(user)
       item = manual_item(user, cat, "Item")
@@ -89,8 +89,19 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
 
       {:ok, view, _html} = live(conn, ~p"/today/calendar")
 
-      refute has_element?(view, "#calendar-day-activities", "Ainda em aberto")
+      assert has_element?(view, "#calendar-day-activities", "Ainda em aberto")
       refute has_element?(view, "button[phx-value-status='concluida']")
+    end
+
+    test "captura solta pendente (sem item) continua fora do calendário", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, _loose} = Priorities.create_activity(user, %{title: "Solta em aberto"})
+
+      {:ok, view, _html} = live(conn, ~p"/today/calendar")
+
+      refute has_element?(view, "#calendar-day-activities", "Solta em aberto")
     end
 
     test "logs do dia mostram a criação de uma atividade mesmo antes dela ser resolvida", %{
@@ -149,6 +160,113 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
         live(conn, ~p"/today/calendar?date=#{Date.to_iso8601(daqui_a_5_dias)}")
 
       assert has_element?(view, "span", "Reunião futura")
+    end
+  end
+
+  describe "filtro por categoria" do
+    defp ontem, do: Date.add(Priorities.Clock.today(), -1)
+
+    test "só mostra atividades e pílulas da categoria escolhida", %{conn: conn, user: user} do
+      trabalho = category(user, "Trabalho")
+      casa = category(user, "Casa")
+      resolved_yesterday(user, manual_item(user, trabalho, "Item T"), "Relatório", :concluida)
+      resolved_yesterday(user, manual_item(user, casa, "Item C"), "Lavar louça", :concluida)
+
+      path = ~p"/today/calendar?date=#{Date.to_iso8601(ontem())}"
+      {:ok, view, _html} = live(conn, path)
+
+      assert has_element?(view, "#category-filter-#{trabalho.id}")
+      assert has_element?(view, "#calendar-day-activities", "Relatório")
+      assert has_element?(view, "#calendar-day-activities", "Lavar louça")
+
+      view |> element("#category-filter-#{trabalho.id}") |> render_click()
+
+      assert has_element?(view, "#calendar-day-activities", "Relatório")
+      refute has_element?(view, "#calendar-day-activities", "Lavar louça")
+    end
+
+    test "categoria que não é do usuário é ignorada", %{conn: conn, user: user} do
+      item = manual_item(user, category(user), "Item")
+      resolved_yesterday(user, item, "Resolvida", :concluida)
+
+      {:ok, view, _html} =
+        live(
+          conn,
+          ~p"/today/calendar?category=#{Ecto.UUID.generate()}&date=#{Date.to_iso8601(ontem())}"
+        )
+
+      assert has_element?(view, "#calendar-day-activities", "Resolvida")
+    end
+
+    test "dia concluído só aparece com categoria filtrada", %{conn: conn, user: user} do
+      trabalho = category(user, "Trabalho")
+      item = manual_item(user, trabalho, "Rotina")
+      resolved_yesterday(user, item, "Feita", :concluida)
+      day = "#calendar-day-#{Date.to_iso8601(ontem())}"
+      date = Date.to_iso8601(ontem())
+
+      {:ok, view, _html} = live(conn, ~p"/today/calendar?date=#{date}")
+      assert has_element?(view, "#{day}[data-complete='false']")
+      refute has_element?(view, "#calendar-day-complete")
+
+      {:ok, view, _html} = live(conn, ~p"/today/calendar?category=#{trabalho.id}&date=#{date}")
+      assert has_element?(view, "#{day}[data-complete='true']")
+      assert has_element?(view, "#calendar-day-complete")
+    end
+
+    test "dia com atividade não cumprida não é concluído", %{conn: conn, user: user} do
+      trabalho = category(user, "Trabalho")
+      item = manual_item(user, trabalho, "Rotina")
+      resolved_yesterday(user, item, "Feita", :concluida)
+      resolved_yesterday(user, item, "Faltou", :nao_cumprida)
+      date = Date.to_iso8601(ontem())
+
+      {:ok, view, _html} = live(conn, ~p"/today/calendar?category=#{trabalho.id}&date=#{date}")
+
+      assert has_element?(view, "#calendar-day-#{date}[data-complete='false']")
+      refute has_element?(view, "#calendar-day-complete")
+    end
+
+    test "avulsa pendente com data segura o dia aberto até ser resolvida", %{
+      conn: conn,
+      user: user
+    } do
+      trabalho = category(user, "Trabalho")
+      item = manual_item(user, trabalho, "Rotina")
+      hoje = Priorities.Clock.today()
+      date = Date.to_iso8601(hoje)
+
+      {:ok, aberta} =
+        Priorities.create_activity(user, %{title: "Falta fazer", item_id: item.id})
+
+      {:ok, feita} = Priorities.create_activity(user, %{title: "Já feita", item_id: item.id})
+      {:ok, _} = Priorities.complete_activity(feita, user)
+
+      {:ok, view, _html} = live(conn, ~p"/today/calendar?category=#{trabalho.id}&date=#{date}")
+      assert has_element?(view, "#calendar-day-#{date}[data-complete='false']")
+      refute has_element?(view, "#calendar-day-complete")
+
+      {:ok, _} = Priorities.complete_activity(aberta, user)
+
+      {:ok, view, _html} = live(conn, ~p"/today/calendar?category=#{trabalho.id}&date=#{date}")
+      assert has_element?(view, "#calendar-day-#{date}[data-complete='true']")
+      assert has_element?(view, "#calendar-day-complete")
+    end
+
+    test "logs do dia respeitam a categoria", %{conn: conn, user: user} do
+      trabalho = category(user, "Trabalho")
+      casa = category(user, "Casa")
+      manual_item(user, trabalho, "Prioridade do trabalho")
+      manual_item(user, casa, "Prioridade da casa")
+
+      {:ok, view, _html} =
+        live(
+          conn,
+          ~p"/today/calendar?category=#{trabalho.id}&date=#{Date.to_iso8601(Priorities.Clock.today())}"
+        )
+
+      assert has_element?(view, "#calendar-day-logs", "Prioridade do trabalho")
+      refute has_element?(view, "#calendar-day-logs", "Prioridade da casa")
     end
   end
 end

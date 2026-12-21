@@ -62,7 +62,8 @@ config :quiz_project,
     QuizProject.Priorities,
     QuizProject.Store,
     QuizProject.Clocks,
-    QuizProject.Plans
+    QuizProject.Plans,
+    QuizProject.Routines
   ],
   generators: [timestamp_type: :utc_datetime]
 

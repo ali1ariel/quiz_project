@@ -170,7 +170,9 @@ defmodule QuizProjectWeb.PlansExecutionLiveTest do
     test "execução em andamento não abre", %{conn: conn, user: user} do
       plan = plan_for(mine(user))
       id = clock_for(plan)
-      {:ok, _} = Clocks.play(id, now: at(0))
+      # Começa agora: com data antiga o contador já teria vencido, e a leitura
+      # (inclusive a do atalho da barra) o encerraria.
+      {:ok, _} = Clocks.play(id)
       session = History.last_session(id)
 
       assert {:error, {:live_redirect, %{to: "/plans"}}} =

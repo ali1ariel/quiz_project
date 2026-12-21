@@ -403,6 +403,9 @@ defmodule QuizProjectWeb.PlansLive.ClockParts do
   defp outcome_label(%{outcome: :completed, elapsed_ms: ms}),
     do: "Concluído · #{Duration.clock(ms)}"
 
+  defp outcome_label(%{outcome: :concluded, elapsed_ms: ms}),
+    do: "Concluído antes do fim · #{Duration.clock(ms)}"
+
   defp outcome_label(%{outcome: :stopped, elapsed_ms: ms}), do: "Parado em #{Duration.clock(ms)}"
 
   attr :clock, :map, required: true
