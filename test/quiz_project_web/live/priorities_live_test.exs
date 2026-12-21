@@ -532,6 +532,23 @@ defmodule QuizProjectWeb.PrioritiesLiveTest do
       assert Enum.count(days) == 1
     end
 
+    test "filtra por categoria, incluindo logs das prioridades dela", %{conn: conn, user: user} do
+      trabalho = category(user, "Trabalho")
+      casa = category(user, "Casa")
+      manual_item(user, trabalho, "Relatório")
+      manual_item(user, casa, "Compras")
+
+      {:ok, view, _html} = live(conn, ~p"/priorities/history")
+      assert has_element?(view, "#priorities-history-days", "Compras")
+
+      view |> element("#category-filter-#{trabalho.id}") |> render_click()
+
+      assert has_element?(view, "#priorities-history-days", "Relatório")
+      assert has_element?(view, "#priorities-history-days", "Categoria \"Trabalho\" criada.")
+      refute has_element?(view, "#priorities-history-days", "Compras")
+      refute has_element?(view, "#priorities-history-days", "Categoria \"Casa\" criada.")
+    end
+
     test "cada dia é um acordeon minimizado por padrão, com a contagem de eventos", %{
       conn: conn,
       user: user

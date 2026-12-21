@@ -1,7 +1,8 @@
 defmodule QuizProjectWeb.PrioritiesLive.History do
   @moduledoc """
   Histórico de categorias e prioridades, agrupado por dia (mais recente
-  primeiro) — `Priorities.list_priorities_history/1`. Log de atividade não
+  primeiro) — `Priorities.list_priorities_history/2`, com filtro opcional por categoria
+  (`?category=`). Log de atividade não
   entra aqui, esse já tem lugar próprio na seção "Logs do dia" do
   Calendário do Kanban (`QuizProjectWeb.KanbanLive.Calendar`).
 
@@ -20,12 +21,23 @@ defmodule QuizProjectWeb.PrioritiesLive.History do
 
   @impl true
   def mount(_params, _session, socket) do
+    {:ok, assign(socket, page_title: "Histórico")}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    user = socket.assigns.current_user
+    categories = Priorities.list_categories(user)
+
+    category_id =
+      if Enum.any?(categories, &(&1.id == params["category"])), do: params["category"]
+
     days =
-      socket.assigns.current_user
-      |> Priorities.list_priorities_history()
+      user
+      |> Priorities.list_priorities_history(category_id)
       |> group_by_day()
 
-    {:ok, assign(socket, page_title: "Histórico", days: days)}
+    {:noreply, assign(socket, days: days, categories: categories, category_id: category_id)}
   end
 
   defp group_by_day(logs) do
@@ -72,6 +84,12 @@ defmodule QuizProjectWeb.PrioritiesLive.History do
         </div>
 
         <Components.sub_nav active={:history} />
+
+        <Components.category_filter
+          categories={@categories}
+          selected_id={@category_id}
+          path={~p"/priorities/history"}
+        />
 
         <p
           :if={@days == []}
