@@ -29,7 +29,10 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
 
     activity
     |> Ash.Changeset.for_update(:update, %{}, authorize?: false)
-    |> Ash.Changeset.force_change_attribute(:resolved_date, Date.add(Date.utc_today(), -1))
+    |> Ash.Changeset.force_change_attribute(
+      :resolved_date,
+      Date.add(Priorities.Clock.today(), -1)
+    )
     |> Ash.update!()
   end
 
@@ -42,7 +45,10 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
       resolved_yesterday(user, item, "Resolvida ontem", :concluida)
 
       {:ok, view, _html} =
-        live(conn, ~p"/today/calendar?date=#{Date.to_iso8601(Date.add(Date.utc_today(), -1))}")
+        live(
+          conn,
+          ~p"/today/calendar?date=#{Date.to_iso8601(Date.add(Priorities.Clock.today(), -1))}"
+        )
 
       assert has_element?(view, "span", "Resolvida ontem")
       refute has_element?(view, "button[phx-click='open_activity']", "Resolvida ontem")
@@ -54,7 +60,7 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
     } do
       item = manual_item(user, category(user), "Item")
       activity = resolved_yesterday(user, item, "Marcada errado", :nao_cumprida)
-      ontem = Date.add(Date.utc_today(), -1)
+      ontem = Date.add(Priorities.Clock.today(), -1)
 
       {:ok, view, html} = live(conn, ~p"/today/calendar?date=#{Date.to_iso8601(ontem)}")
       assert html =~ "Marcada errado"
@@ -107,7 +113,7 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
     end
 
     test "dá pra navegar e clicar num dia de um mês futuro", %{conn: conn, user: user} do
-      proximo_mes = Date.add(Date.beginning_of_month(Date.utc_today()), 32)
+      proximo_mes = Date.add(Date.beginning_of_month(Priorities.Clock.today()), 32)
       data_futura = Date.beginning_of_month(proximo_mes)
 
       {:ok, evento} =
@@ -130,7 +136,7 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
     end
 
     test "evento aparece no dia marcado mesmo sem ter sido resolvido", %{conn: conn, user: user} do
-      daqui_a_5_dias = Date.add(Date.utc_today(), 5)
+      daqui_a_5_dias = Date.add(Priorities.Clock.today(), 5)
 
       {:ok, _evento} =
         Priorities.create_activity(user, %{

@@ -39,12 +39,12 @@ defmodule QuizProject.Priorities.ActivityTest do
       assert activity.item_id == item.id
       assert activity.status == :pendente
       assert activity.flow == :todo
-      assert activity.logical_date == Date.utc_today()
+      assert activity.logical_date == Priorities.Clock.today()
       assert activity.kind == :tarefa
     end
 
     test "cria atividade do tipo evento, com data escolhida", %{user: user} do
-      data = Date.add(Date.utc_today(), 5)
+      data = Date.add(Priorities.Clock.today(), 5)
 
       {:ok, activity} =
         Priorities.create_activity(user, %{title: "Reunião", kind: :evento, logical_date: data})
@@ -70,7 +70,7 @@ defmodule QuizProject.Priorities.ActivityTest do
         Priorities.create_activity(user, %{
           title: "Antiga",
           item_id: item.id,
-          logical_date: Date.add(Date.utc_today(), -10)
+          logical_date: Date.add(Priorities.Clock.today(), -10)
         })
 
       ids = Priorities.list_activities_for_item(item.id, user) |> Enum.map(& &1.id)
@@ -80,7 +80,7 @@ defmodule QuizProject.Priorities.ActivityTest do
     end
 
     test "aceita logical_date explícito", %{user: user} do
-      past = Date.add(Date.utc_today(), -3)
+      past = Date.add(Priorities.Clock.today(), -3)
 
       {:ok, activity} = Priorities.create_activity(user, %{title: "Antiga", logical_date: past})
 
@@ -227,7 +227,7 @@ defmodule QuizProject.Priorities.ActivityTest do
         Priorities.create_activity(user, %{
           title: "Ontem",
           item_id: item.id,
-          logical_date: Date.add(Date.utc_today(), -1)
+          logical_date: Date.add(Priorities.Clock.today(), -1)
         })
 
       {:ok, hoje_fazendo} = Priorities.start_activity(hoje, user)
@@ -263,7 +263,7 @@ defmodule QuizProject.Priorities.ActivityTest do
           title: "Reunião futura",
           item_id: item.id,
           kind: :evento,
-          logical_date: Date.add(Date.utc_today(), 3)
+          logical_date: Date.add(Priorities.Clock.today(), 3)
         })
 
       {:ok, _passado} =
@@ -271,7 +271,7 @@ defmodule QuizProject.Priorities.ActivityTest do
           title: "Reunião passada",
           item_id: item.id,
           kind: :evento,
-          logical_date: Date.add(Date.utc_today(), -3)
+          logical_date: Date.add(Priorities.Clock.today(), -3)
         })
 
       ids = Priorities.list_today_activities(user) |> Enum.map(& &1.id)
@@ -286,7 +286,7 @@ defmodule QuizProject.Priorities.ActivityTest do
         Priorities.create_activity(user, %{
           title: "Adiantei",
           kind: :evento,
-          logical_date: Date.add(Date.utc_today(), 2)
+          logical_date: Date.add(Priorities.Clock.today(), 2)
         })
 
       {:ok, resolvido} = Priorities.complete_activity(evento, user)
@@ -301,7 +301,7 @@ defmodule QuizProject.Priorities.ActivityTest do
       item = manual_item(user, category(user), "Trabalho")
       {:ok, activity} = Priorities.create_activity(user, %{title: "Relatório", item_id: item.id})
 
-      segunda = Date.add(Date.utc_today(), 3)
+      segunda = Date.add(Priorities.Clock.today(), 3)
       {:ok, _} = Priorities.snooze_activity(activity, segunda, user)
 
       refute Priorities.list_today_activities(user) |> Enum.any?(&(&1.id == activity.id))
@@ -316,7 +316,10 @@ defmodule QuizProject.Priorities.ActivityTest do
       # deixaria escolher isso, mas é o estado ao vivo depois de alguns dias.
       activity
       |> Ash.Changeset.for_update(:update, %{}, authorize?: false)
-      |> Ash.Changeset.force_change_attribute(:snoozed_until, Date.add(Date.utc_today(), -1))
+      |> Ash.Changeset.force_change_attribute(
+        :snoozed_until,
+        Date.add(Priorities.Clock.today(), -1)
+      )
       |> Ash.update!()
 
       assert Priorities.list_today_activities(user) |> Enum.any?(&(&1.id == activity.id))
@@ -328,7 +331,10 @@ defmodule QuizProject.Priorities.ActivityTest do
 
       activity
       |> Ash.Changeset.for_update(:update, %{}, authorize?: false)
-      |> Ash.Changeset.force_change_attribute(:snoozed_until, Date.add(Date.utc_today(), -1))
+      |> Ash.Changeset.force_change_attribute(
+        :snoozed_until,
+        Date.add(Priorities.Clock.today(), -1)
+      )
       |> Ash.update!()
 
       Priorities.clear_expired_snoozes(user)
@@ -340,7 +346,9 @@ defmodule QuizProject.Priorities.ActivityTest do
     test "cancelar o adiamento antes da hora traz a atividade de volta", %{user: user} do
       item = manual_item(user, category(user), "Trabalho")
       {:ok, activity} = Priorities.create_activity(user, %{title: "Relatório", item_id: item.id})
-      {:ok, activity} = Priorities.snooze_activity(activity, Date.add(Date.utc_today(), 5), user)
+
+      {:ok, activity} =
+        Priorities.snooze_activity(activity, Date.add(Priorities.Clock.today(), 5), user)
 
       {:ok, _} = Priorities.clear_activity_snooze(activity, user)
 
@@ -351,10 +359,10 @@ defmodule QuizProject.Priorities.ActivityTest do
       item = manual_item(user, category(user), "Trabalho")
       {:ok, activity} = Priorities.create_activity(user, %{title: "Relatório", item_id: item.id})
 
-      assert {:error, _} = Priorities.snooze_activity(activity, Date.utc_today(), user)
+      assert {:error, _} = Priorities.snooze_activity(activity, Priorities.Clock.today(), user)
 
       assert {:error, _} =
-               Priorities.snooze_activity(activity, Date.add(Date.utc_today(), -1), user)
+               Priorities.snooze_activity(activity, Date.add(Priorities.Clock.today(), -1), user)
     end
 
     test "hábito não pode ser adiado", %{user: user} do
@@ -366,7 +374,7 @@ defmodule QuizProject.Priorities.ActivityTest do
         Priorities.list_today_activities(user) |> Enum.filter(&(&1.habit_id == habit.id))
 
       assert {:error, _} =
-               Priorities.snooze_activity(instancia, Date.add(Date.utc_today(), 1), user)
+               Priorities.snooze_activity(instancia, Date.add(Priorities.Clock.today(), 1), user)
     end
   end
 
@@ -386,7 +394,7 @@ defmodule QuizProject.Priorities.ActivityTest do
     } do
       {:ok, evento} = Priorities.create_activity(user, %{title: "Consulta", kind: :evento})
 
-      data_passada = Date.add(Date.utc_today(), -5)
+      data_passada = Date.add(Priorities.Clock.today(), -5)
       {:ok, reagendado} = Priorities.reschedule_activity(evento, data_passada, user)
 
       assert reagendado.logical_date == data_passada
@@ -396,7 +404,7 @@ defmodule QuizProject.Priorities.ActivityTest do
       {:ok, tarefa} = Priorities.create_activity(user, %{title: "Tarefa"})
 
       assert {:error, %Ash.Error.Invalid{}} =
-               Priorities.reschedule_activity(tarefa, Date.add(Date.utc_today(), 1), user)
+               Priorities.reschedule_activity(tarefa, Date.add(Priorities.Clock.today(), 1), user)
     end
 
     test "evento preso a item reagendado pra hoje aparece no board da tela do dia", %{
@@ -409,12 +417,12 @@ defmodule QuizProject.Priorities.ActivityTest do
           title: "Consulta",
           item_id: item.id,
           kind: :evento,
-          logical_date: Date.add(Date.utc_today(), 3)
+          logical_date: Date.add(Priorities.Clock.today(), 3)
         })
 
       refute Priorities.list_today_activities(user) |> Enum.any?(&(&1.id == evento.id))
 
-      {:ok, _} = Priorities.reschedule_activity(evento, Date.utc_today(), user)
+      {:ok, _} = Priorities.reschedule_activity(evento, Priorities.Clock.today(), user)
 
       assert Priorities.list_today_activities(user) |> Enum.any?(&(&1.id == evento.id))
     end
@@ -425,10 +433,10 @@ defmodule QuizProject.Priorities.ActivityTest do
         Priorities.create_activity(user, %{
           title: "Consulta",
           kind: :evento,
-          logical_date: Date.add(Date.utc_today(), 3)
+          logical_date: Date.add(Priorities.Clock.today(), 3)
         })
 
-      {:ok, _} = Priorities.reschedule_activity(evento, Date.utc_today(), user)
+      {:ok, _} = Priorities.reschedule_activity(evento, Priorities.Clock.today(), user)
 
       refute Priorities.list_today_activities(user) |> Enum.any?(&(&1.id == evento.id))
       assert Priorities.list_loose_captures(user) |> Enum.any?(&(&1.id == evento.id))
@@ -623,7 +631,7 @@ defmodule QuizProject.Priorities.ActivityTest do
     test "adiar e cancelar adiamento registram log", %{user: user} do
       item = manual_item(user, category(user))
       {:ok, activity} = Priorities.create_activity(user, %{title: "Tarefa", item_id: item.id})
-      until = Date.add(Date.utc_today(), 3)
+      until = Date.add(Priorities.Clock.today(), 3)
 
       {:ok, activity} = Priorities.snooze_activity(activity, until, user)
       {:ok, activity} = Priorities.clear_activity_snooze(activity, user)
@@ -640,7 +648,7 @@ defmodule QuizProject.Priorities.ActivityTest do
 
     test "reagendar evento registra log com a nova data", %{user: user} do
       {:ok, activity} = Priorities.create_activity(user, %{title: "Reunião", kind: :evento})
-      nova_data = Date.add(Date.utc_today(), 7)
+      nova_data = Date.add(Priorities.Clock.today(), 7)
 
       {:ok, _activity} = Priorities.reschedule_activity(activity, nova_data, user)
 
@@ -756,7 +764,7 @@ defmodule QuizProject.Priorities.ActivityTest do
 
     test "renomear e mudar o prazo máximo também registram log", %{user: user} do
       {:ok, activity} = Priorities.create_activity(user, %{title: "Original"})
-      prazo = Date.add(Date.utc_today(), 5)
+      prazo = Date.add(Priorities.Clock.today(), 5)
 
       {:ok, activity} =
         Priorities.update_activity(activity, %{title: "Renomeada", max_deadline: prazo}, user)
@@ -805,7 +813,7 @@ defmodule QuizProject.Priorities.ActivityTest do
     test "list_pending_activities_from só traz eventos pendentes, nunca tarefas comuns", %{
       user: user
     } do
-      hoje = Date.utc_today()
+      hoje = Priorities.Clock.today()
 
       {:ok, evento_futuro} =
         Priorities.create_activity(user, %{

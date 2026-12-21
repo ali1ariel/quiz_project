@@ -41,13 +41,13 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       activity(user, item, "Ler capítulo 3")
 
       activity(user, item, "Revisar exercícios de ontem", %{
-        logical_date: Date.add(Date.utc_today(), -1)
+        logical_date: Date.add(Priorities.Clock.today(), -1)
       })
 
       other_item = manual_item(user, cat, "Sem nada hoje")
 
       activity(user, other_item, "Atividade só de ontem", %{
-        logical_date: Date.add(Date.utc_today(), -1)
+        logical_date: Date.add(Priorities.Clock.today(), -1)
       })
 
       {:ok, _view, html} = live(conn, ~p"/today")
@@ -67,7 +67,10 @@ defmodule QuizProjectWeb.KanbanLiveTest do
 
       old
       |> Ash.Changeset.for_update(:update, %{}, authorize?: false)
-      |> Ash.Changeset.force_change_attribute(:resolved_date, Date.add(Date.utc_today(), -1))
+      |> Ash.Changeset.force_change_attribute(
+        :resolved_date,
+        Date.add(Priorities.Clock.today(), -1)
+      )
       |> Ash.update!()
 
       {:ok, _view, html} = live(conn, ~p"/today")
@@ -283,7 +286,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
     test "confirmar o adiamento tira a atividade da tela do dia", %{conn: conn, user: user} do
       item = manual_item(user, category(user), "Trabalho")
       act = activity(user, item, "Relatório")
-      segunda = Date.add(Date.utc_today(), 3)
+      segunda = Date.add(Priorities.Clock.today(), 3)
 
       {:ok, view, _html} = live(conn, ~p"/today")
       render_click(view, "open_snooze", %{"id" => act.id})
@@ -328,7 +331,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
          %{conn: conn, user: user} do
       item = manual_item(user, category(user), "Trabalho")
       evento = activity(user, item, "Consulta", %{kind: :evento})
-      nova_data = Date.add(Date.utc_today(), 20)
+      nova_data = Date.add(Priorities.Clock.today(), 20)
 
       {:ok, view, _html} = live(conn, ~p"/today")
       render_click(view, "open_snooze", %{"id" => evento.id})
@@ -348,7 +351,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
   describe "capturas soltas" do
     test "aparecem destacadas no topo, independente da data", %{conn: conn, user: user} do
       loose_activity(user, "Comprar pão")
-      loose_activity(user, "Antiga", %{logical_date: Date.add(Date.utc_today(), -10)})
+      loose_activity(user, "Antiga", %{logical_date: Date.add(Priorities.Clock.today(), -10)})
 
       {:ok, _view, html} = live(conn, ~p"/today")
 
@@ -371,7 +374,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
     test "create_capture com type evento cria uma atividade do tipo evento com a data escolhida, mas só aparece em Capturas soltas no próprio dia",
          %{conn: conn, user: user} do
       {:ok, view, _html} = live(conn, ~p"/today")
-      data = Date.add(Date.utc_today(), 4)
+      data = Date.add(Priorities.Clock.today(), 4)
 
       render_submit(view, "create_capture", %{
         "title" => "Consulta médica",
@@ -392,7 +395,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       user: user
     } do
       {:ok, view, _html} = live(conn, ~p"/today")
-      hoje = Date.utc_today()
+      hoje = Priorities.Clock.today()
 
       render_submit(view, "create_capture", %{
         "title" => "Consulta hoje",
@@ -421,7 +424,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       user: user
     } do
       evento = loose_activity(user, "Consulta", %{kind: :evento})
-      nova_data = Date.add(Date.utc_today(), 15)
+      nova_data = Date.add(Priorities.Clock.today(), 15)
 
       {:ok, view, _html} = live(conn, ~p"/today")
       html = render_click(view, "open_snooze", %{"id" => evento.id})
@@ -559,8 +562,12 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       conn: conn,
       user: user
     } do
-      urgente = loose_activity(user, "Urgente", %{logical_date: Date.add(Date.utc_today(), -8)})
-      atencao = loose_activity(user, "Atenção", %{logical_date: Date.add(Date.utc_today(), -4)})
+      urgente =
+        loose_activity(user, "Urgente", %{logical_date: Date.add(Priorities.Clock.today(), -8)})
+
+      atencao =
+        loose_activity(user, "Atenção", %{logical_date: Date.add(Priorities.Clock.today(), -4)})
+
       hoje = loose_activity(user, "De hoje")
 
       {:ok, _view, html} = live(conn, ~p"/today")
@@ -694,14 +701,14 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       [activity] =
         Priorities.list_today_activities(user) |> Enum.filter(&(&1.habit_id == habit.id))
 
-      assert activity.logical_date == Date.utc_today()
+      assert activity.logical_date == Priorities.Clock.today()
     end
 
     test "hábito semanal fora do dia devido não aparece como raia", %{conn: conn, user: user} do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Academia", item_id: habit_item(user).id})
 
-      hoje_semana = Date.day_of_week(Date.utc_today())
+      hoje_semana = Date.day_of_week(Priorities.Clock.today())
       outro_dia = if hoje_semana == 1, do: 2, else: 1
 
       {:ok, habit} =
@@ -822,7 +829,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Academia", item_id: habit_item(user).id})
 
-      tomorrow_weekday = Date.day_of_week(Date.add(Date.utc_today(), 1))
+      tomorrow_weekday = Date.day_of_week(Date.add(Priorities.Clock.today(), 1))
 
       {:ok, _} =
         Priorities.set_habit_frequency(
@@ -833,14 +840,14 @@ defmodule QuizProjectWeb.KanbanLiveTest do
 
       {:ok, _view, html} = live(conn, ~p"/today/upcoming")
 
-      tomorrow = Date.add(Date.utc_today(), 1)
+      tomorrow = Date.add(Priorities.Clock.today(), 1)
       document = LazyHTML.from_fragment(html)
       first_day = LazyHTML.query(document, "#upcoming-day-#{Date.to_iso8601(tomorrow)}")
       assert LazyHTML.to_html(first_day) =~ "Academia"
     end
 
     test "evento em aberto nos próximos dias aparece no dia marcado", %{conn: conn, user: user} do
-      daqui_a_3_dias = Date.add(Date.utc_today(), 3)
+      daqui_a_3_dias = Date.add(Priorities.Clock.today(), 3)
 
       {:ok, _evento} =
         Priorities.create_activity(user, %{
@@ -857,7 +864,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
     end
 
     test "evento já resolvido não aparece mais nos próximos dias", %{conn: conn, user: user} do
-      daqui_a_2_dias = Date.add(Date.utc_today(), 2)
+      daqui_a_2_dias = Date.add(Priorities.Clock.today(), 2)
 
       {:ok, evento} =
         Priorities.create_activity(user, %{
@@ -890,7 +897,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Meditar", item_id: habit_item(user).id})
 
-      tomorrow = Date.add(Date.utc_today(), 1)
+      tomorrow = Date.add(Priorities.Clock.today(), 1)
 
       {:ok, view, _html} = live(conn, ~p"/today/upcoming")
 
@@ -905,7 +912,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Meditar", item_id: habit_item(user).id})
 
-      tomorrow = Date.add(Date.utc_today(), 1)
+      tomorrow = Date.add(Priorities.Clock.today(), 1)
 
       {:ok, view, _html} = live(conn, ~p"/today/upcoming")
       render_click(view, "open_habit", %{"id" => habit.id, "date" => Date.to_iso8601(tomorrow)})
@@ -921,7 +928,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Meditar", item_id: habit_item(user).id})
 
-      tomorrow = Date.add(Date.utc_today(), 1)
+      tomorrow = Date.add(Priorities.Clock.today(), 1)
       depois = Date.add(tomorrow, 1)
 
       {:ok, view, _html} = live(conn, ~p"/today/upcoming")
@@ -945,7 +952,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Academia", item_id: habit_item(user).id})
 
-      tomorrow = Date.add(Date.utc_today(), 1)
+      tomorrow = Date.add(Priorities.Clock.today(), 1)
       depois = Date.add(tomorrow, 1)
 
       {:ok, view, _html} = live(conn, ~p"/today/upcoming")
@@ -974,7 +981,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Academia", item_id: habit_item(user).id})
 
-      data_corte = Date.add(Date.utc_today(), 3)
+      data_corte = Date.add(Priorities.Clock.today(), 3)
 
       {:ok, view, _html} = live(conn, ~p"/today/upcoming")
 
@@ -1011,7 +1018,7 @@ defmodule QuizProjectWeb.KanbanLiveTest do
          %{conn: conn, user: user} do
       item = manual_item(user, category(user), "Trabalho")
       act = activity(user, item, "Relatório")
-      segunda = Date.add(Date.utc_today(), 3)
+      segunda = Date.add(Priorities.Clock.today(), 3)
       {:ok, act} = Priorities.snooze_activity(act, segunda, user)
 
       {:ok, view, html} = live(conn, ~p"/today/upcoming")
