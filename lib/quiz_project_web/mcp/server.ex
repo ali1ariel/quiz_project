@@ -13,8 +13,24 @@ defmodule QuizProjectWeb.Mcp.Server do
   @supported_protocol_versions ["2025-06-18", "2025-03-26", "2024-11-05"]
 
   @server_info %{name: "quiz_project", title: "Quiz Project", version: "0.1.0"}
-  @instructions "Ferramentas para criar, editar, validar e publicar quizzes " <>
-                  "do usuário autenticado. Espelham a API JSON em /api/v1."
+  @instructions """
+  Quiz Project reúne áreas que se conectam. Mapa:
+
+  - Rotinas: roteiros (instruções) com associações a plano, prioridade, categoria, livro ou quiz. \
+  Comece por list_routines: se o usuário pedir algo que uma rotina cobre, siga as instruções dela. \
+  Associação com open_slot=true é um espaço aberto: descubra o id com a ferramenta de how_to_fill \
+  ou pergunte ao usuário.
+  - Prioridades e Kanban: categorias contêm prioridades; atividades são os cards do dia. \
+  Ferramentas: list_categories, list_activities, create_activity.
+  - Cronômetros: planos de cronômetros em blocos repetíveis. \
+  Ferramentas: list_plans, export_plan, import_plan.
+  - Estudo: livros EPUB com progresso de leitura. Ferramenta: list_books.
+  - Quizzes: criação, edição, validação e publicação. Ferramentas: list_quizzes e demais *_quiz*.
+  - Loja e métricas: create_product e get_metrics.
+
+  Leituras não pedem escopo; escritas pedem (quizzes:write, plans:write, routines:write, \
+  priorities:write, store:write).
+  """
 
   @doc """
   Processa uma mensagem JSON-RPC já decodificada.

@@ -53,6 +53,8 @@ defmodule QuizProjectWeb.McpTest do
                "serverInfo" => %{"name" => "quiz_project"}
              }
            } = response
+
+    assert response["result"]["instructions"] =~ "list_routines"
   end
 
   test "usa a versão padrão quando a solicitada não é suportada", %{conn: conn} do
@@ -80,23 +82,40 @@ defmodule QuizProjectWeb.McpTest do
     names = Enum.map(response["result"]["tools"], & &1["name"])
 
     assert names == [
+             "add_routine_association",
+             "create_activity",
+             "create_category",
+             "create_priority",
              "create_product",
              "create_question",
              "create_quiz",
              "create_quiz_draft",
+             "create_routine",
              "delete_question",
+             "delete_routine",
              "export_plan",
              "get_metrics",
              "get_quiz",
              "get_quiz_version",
+             "get_routine",
              "import_plan",
              "import_quiz",
+             "link_activity_plan",
+             "list_activities",
+             "list_books",
+             "list_categories",
              "list_plans",
              "list_quizzes",
+             "list_routines",
              "publish_quiz_version",
+             "remove_routine_association",
+             "set_activity_status",
              "set_quiz_active",
+             "unlink_activity_plan",
+             "update_activity",
              "update_question",
              "update_quiz_version",
+             "update_routine",
              "validate_quiz_version"
            ]
 
