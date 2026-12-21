@@ -837,6 +837,22 @@ defmodule QuizProject.Priorities do
     |> Ash.read!(authorize?: false)
   end
 
+  @doc """
+  Avulsas presas a uma prioridade ainda em aberto com `logical_date` antes de
+  `before` — o que sobrou de dias passados. Hábito e evento ficam de fora:
+  o hábito vence sozinho e o evento tem data fixa.
+  """
+  def list_overdue_activities(%{id: user_id}, before) do
+    Activity
+    |> Ash.Query.filter(
+      user_id == ^user_id and kind != :evento and is_nil(habit_id) and not is_nil(item_id) and
+        flow != :feito and logical_date < ^before
+    )
+    |> Ash.Query.sort(logical_date: :asc, position: :asc)
+    |> Ash.Query.load(item: [:category])
+    |> Ash.read!(authorize?: false)
+  end
+
   def get_activity(id, %{id: user_id}) do
     case Ash.get(Activity, id, authorize?: false, load: [:habit]) do
       {:ok, %Activity{user_id: ^user_id} = activity} -> {:ok, activity}

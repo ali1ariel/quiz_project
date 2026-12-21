@@ -11,6 +11,7 @@ defmodule QuizProjectWeb.Mcp.PriorityTools do
   alias QuizProject.Priorities
   alias QuizProject.Priorities.ActivityPlans
   alias QuizProject.Priorities.Clock
+  alias QuizProjectWeb.Mcp.Args
 
   @write_scope "priorities:write"
 
@@ -43,6 +44,15 @@ defmodule QuizProjectWeb.Mcp.PriorityTools do
         scope: nil,
         properties: %{
           "date" => %{type: "string", description: "Dia (YYYY-MM-DD). Padrão: hoje (Brasília)"},
+          "to" => %{
+            type: "string",
+            description: "Fim de um intervalo (YYYY-MM-DD): lista de `date` até `to`, inclusive"
+          },
+          "status" => %{
+            type: "string",
+            enum: ["pendente", "concluida", "nao_cumprida", "descartada"],
+            description: "Filtra por status"
+          },
           "category_id" => %{type: "string", description: "Filtra por categoria principal"}
         },
         required: []
@@ -164,23 +174,30 @@ defmodule QuizProjectWeb.Mcp.PriorityTools do
   end
 
   def run("list_activities", args, user) do
-    with {:ok, date} <- parse_date(args["date"], Clock.today()) do
+    with {:ok, from} <- Args.date(args["date"], Clock.today()),
+         {:ok, to} <- Args.date(args["to"], from),
+         :ok <- check_range(from, to),
+         {:ok, status} <- parse_status(args["status"]) do
       category_id = args["category_id"]
 
       activities =
         user
-        |> Priorities.list_activities_between(date, date)
+        |> Priorities.list_activities_between(from, to)
         |> Enum.filter(&(is_nil(category_id) or category_of(&1) == category_id))
+        |> Enum.filter(&(is_nil(status) or &1.status == status))
+        |> Enum.sort_by(&{&1.logical_date, &1.position}, fn {da, pa}, {db, pb} ->
+          Date.compare(da, db) == :lt or (da == db and pa <= pb)
+        end)
         |> Enum.map(&activity/1)
 
-      ok(%{date: Date.to_iso8601(date), activities: activities})
+      ok(%{date: Date.to_iso8601(from), to: Date.to_iso8601(to), activities: activities})
     else
       {:error, error} -> domain_error(error)
     end
   end
 
   def run("create_activity", %{"title" => title} = args, user) do
-    with {:ok, date} <- parse_date(args["date"], Clock.today()),
+    with {:ok, date} <- Args.date(args["date"], Clock.today()),
          {:ok, deadline} <- parse_optional_date(args["max_deadline"]),
          {:ok, plan_ids} <- parse_plan_ids(args["plan_ids"]),
          :ok <- check_plans(plan_ids, user),
@@ -277,7 +294,7 @@ defmodule QuizProjectWeb.Mcp.PriorityTools do
   defp parse_deadline_change(%{"max_deadline" => ""}), do: {:ok, %{max_deadline: nil}}
 
   defp parse_deadline_change(%{"max_deadline" => value}) do
-    with {:ok, date} <- parse_date(value, nil), do: {:ok, %{max_deadline: date}}
+    with {:ok, date} <- Args.date(value, nil), do: {:ok, %{max_deadline: date}}
   end
 
   defp parse_deadline_change(_args), do: {:ok, %{}}
@@ -319,23 +336,22 @@ defmodule QuizProjectWeb.Mcp.PriorityTools do
     |> put_present(:max_deadline, deadline)
   end
 
+  defp check_range(from, to) do
+    if Date.compare(from, to) == :gt,
+      do: {:error, ["`date` não pode ser depois de `to`"]},
+      else: :ok
+  end
+
+  @statuses ~w(pendente concluida nao_cumprida descartada)
+
+  defp parse_status(nil), do: {:ok, nil}
+  defp parse_status(status) when status in @statuses, do: {:ok, String.to_existing_atom(status)}
+  defp parse_status(_status), do: {:error, ["status inválido"]}
+
   defp put_present(map, _key, value) when value in [nil, ""], do: map
   defp put_present(map, key, value), do: Map.put(map, key, value)
 
-  defp parse_date(nil, default), do: {:ok, default}
-  defp parse_date("", default), do: {:ok, default}
-
-  defp parse_date(value, _default) when is_binary(value) do
-    case Date.from_iso8601(value) do
-      {:ok, date} -> {:ok, date}
-      _ -> {:error, ["data inválida, use YYYY-MM-DD"]}
-    end
-  end
-
-  defp parse_date(_value, _default), do: {:error, ["data inválida, use YYYY-MM-DD"]}
-
-  defp parse_optional_date(nil), do: {:ok, nil}
-  defp parse_optional_date(value), do: parse_date(value, nil)
+  defp parse_optional_date(value), do: Args.date(value, nil)
 
   defp item(item) do
     {:percent, percent} = Priorities.progress_for_item(item)
@@ -349,11 +365,15 @@ defmodule QuizProjectWeb.Mcp.PriorityTools do
     }
   end
 
-  defp category_of(%{item: %{category_id: id}}), do: id
-  defp category_of(%{habit: %{item: %{category_id: id}}}), do: id
-  defp category_of(_activity), do: nil
+  @doc false
+  def category_of(%{item: %{category_id: id}}), do: id
+  @doc false
+  def category_of(%{habit: %{item: %{category_id: id}}}), do: id
+  @doc false
+  def category_of(_activity), do: nil
 
-  defp activity(activity) do
+  @doc false
+  def activity(activity) do
     owner = activity.item || (activity.habit && activity.habit.item)
 
     %{

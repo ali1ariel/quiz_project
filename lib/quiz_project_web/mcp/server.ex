@@ -21,10 +21,16 @@ defmodule QuizProjectWeb.Mcp.Server do
   Associação com open_slot=true é um espaço aberto: descubra o id com a ferramenta de how_to_fill \
   ou pergunte ao usuário.
   - Prioridades e Kanban: categorias contêm prioridades; atividades são os cards do dia. \
-  Ferramentas: list_categories, list_activities, create_activity.
+  Dia: list_activities (dia ou intervalo), list_overdue_activities, create_activity, \
+  update_activity, set_activity_status (concluir, descartar, reabrir…), snooze_activity, \
+  reschedule_event, checklist (*_activity_task) e vínculo com planos (link_activity_plan). \
+  Estrutura: list_categories, create_category, create_priority. Hábitos: list_habits, \
+  create_habit, archive_habit; marque um hábito como feito com set_activity_status na \
+  today_activity dele. Retrospectiva: get_day_summary e get_category_summary.
   - Cronômetros: planos de cronômetros em blocos repetíveis. \
-  Ferramentas: list_plans, export_plan, import_plan.
-  - Estudo: livros EPUB com progresso de leitura. Ferramenta: list_books.
+  Ferramentas: list_plans, export_plan, import_plan, list_plan_sessions (execuções e desfechos).
+  - Estudo: livros EPUB com progresso de leitura (list_books, get_book com os capítulos) e \
+  desempenho em quizzes (get_quiz_performance).
   - Quizzes: criação, edição, validação e publicação. Ferramentas: list_quizzes e demais *_quiz*.
   - Loja e métricas: create_product e get_metrics.
 
