@@ -41,7 +41,9 @@ defmodule QuizProjectWeb.PlansLive.Run do
          sound?: true,
          wake?: true,
          focus?: false,
-         queue_open?: false
+         queue_open?: false,
+         side_tab: :queue,
+         activities: Run.activities(plan.id, socket.assigns.current_user)
        )
        |> put_snapshot(snapshot)}
     else
@@ -146,14 +148,45 @@ defmodule QuizProjectWeb.PlansLive.Run do
     end
   end
 
-  def handle_event("toggle_sound", _params, socket),
-    do: {:noreply, update(socket, :sound?, &(not &1))}
+  # O mudo vale para o aparelho todo (`localStorage`, lido pelo hook): o servidor
+  # só espelha a escolha para desenhar o botão.
+  def handle_event("toggle_sound", _params, socket) do
+    on? = not socket.assigns.sound?
+
+    {:noreply,
+     socket
+     |> assign(:sound?, on?)
+     |> push_event("plan_sound", %{on: on?})}
+  end
+
+  def handle_event("sound_pref", %{"on" => on?}, socket) when is_boolean(on?),
+    do: {:noreply, assign(socket, :sound?, on?)}
 
   def handle_event("toggle_wake", _params, socket),
     do: {:noreply, update(socket, :wake?, &(not &1))}
 
   def handle_event("toggle_focus", _params, socket),
     do: {:noreply, update(socket, :focus?, &(not &1))}
+
+  def handle_event("side_tab", %{"tab" => tab}, socket) when tab in ~w(queue activities) do
+    {:noreply,
+     assign(socket,
+       side_tab: String.to_existing_atom(tab),
+       activities: Run.activities(socket.assigns.plan.id, socket.assigns.current_user)
+     )}
+  end
+
+  def handle_event("activity", %{"id" => id}, socket) do
+    %{plan: plan, current_user: user} = socket.assigns
+    Run.toggle_activity(plan.id, id, user)
+    {:noreply, assign(socket, :activities, Run.activities(plan.id, user))}
+  end
+
+  def handle_event("task", %{"activity" => activity, "task" => task}, socket) do
+    %{plan: plan, current_user: user} = socket.assigns
+    Run.toggle_task(plan.id, activity, task, user)
+    {:noreply, assign(socket, :activities, Run.activities(plan.id, user))}
+  end
 
   def handle_event("toggle_queue", _params, socket),
     do: {:noreply, update(socket, :queue_open?, &(not &1))}
@@ -162,6 +195,10 @@ defmodule QuizProjectWeb.PlansLive.Run do
   def handle_info({:clock_updated, snapshot}, socket) do
     {:noreply, put_snapshot(socket, snapshot)}
   end
+
+  # O atalho da barra não aparece na própria tela da execução.
+  defp other_run(%{plan_id: id}, %{id: id}), do: nil
+  defp other_run(run, _plan), do: run
 
   defp command(socket, fun) do
     case fun.(socket.assigns.snapshot.id) do
@@ -199,6 +236,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      running_plan={other_run(@running_plan, @plan)}
       active_nav={:plans}
     >
       <div id="plan-run" class="mx-auto max-w-6xl space-y-5">
@@ -244,6 +282,15 @@ defmodule QuizProjectWeb.PlansLive.Run do
         <% end %>
       </div>
 
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".PlanDoneSeen">
+        // Abrir a tela final dispensa o atalho "Plano concluído" da barra.
+        export default {
+          mounted() {
+            localStorage.setItem("quiz:plan-done-seen", this.el.dataset.clockId)
+          }
+        }
+      </script>
+
       <script :type={Phoenix.LiveView.ColocatedHook} name=".PlanRun">
         // Formato, bip e tela acesa vêm de `assets/js/timer.js` (`window.QuizTimer`),
         // o mesmo do cronômetro simples.
@@ -256,6 +303,11 @@ defmodule QuizProjectWeb.PlansLive.Run do
             this.beeper = window.QuizTimer.beeper()
             this.wakeLock = window.QuizTimer.wakeLock()
             this.lastPush = 0
+            // Mudo compartilhado com o atalho da barra (mesmo `localStorage`).
+            this.handleEvent("plan_sound", ({on}) =>
+              localStorage.setItem("quiz:plan-sound", on ? "on" : "off")
+            )
+            this.pushEvent("sound_pref", {on: localStorage.getItem("quiz:plan-sound") !== "off"})
             this.syncFromDataset()
             this.interval = setInterval(() => this.tick(), 250)
             this.onVisible = () => {
@@ -433,6 +485,8 @@ defmodule QuizProjectWeb.PlansLive.Run do
         elapsed_ms={@elapsed_ms}
         total_ms={@total_ms}
         queue={@queue}
+        tab={@side_tab}
+        activities={@activities}
       />
       <.sheet
         :if={@queue_open?}
@@ -550,6 +604,13 @@ defmodule QuizProjectWeb.PlansLive.Run do
 
   defp done(assigns) do
     ~H"""
+    <div
+      id="run-done-seen"
+      phx-hook=".PlanDoneSeen"
+      data-clock-id={@snapshot.id}
+      class="hidden"
+    >
+    </div>
     <section
       id="run-done"
       class="mx-auto flex max-w-2xl flex-col items-center gap-5 rounded-[2rem] border border-base-300 bg-base-100 px-5 py-10 text-center shadow-sm sm:px-10"

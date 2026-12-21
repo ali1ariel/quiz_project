@@ -57,6 +57,33 @@ defmodule QuizProject.Clocks do
   end
 
   @doc """
+  O contador mais recente das chaves que terminou desde `since`, ou `nil`.
+  """
+  def latest_finished(owner_keys, %DateTime{} = since) when is_list(owner_keys) do
+    Clock
+    |> Ash.Query.filter(owner_key in ^owner_keys and status == :finished and updated_at >= ^since)
+    |> Ash.Query.sort(updated_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read!(authorize?: false)
+    |> List.first()
+  end
+
+  @doc """
+  Snapshots dos contadores das chaves que estão rodando ou pausados, o mais
+  recente primeiro. Aplica o finish preguiçoso: um countdown vencido sai daqui.
+  """
+  def list_active(owner_keys) when is_list(owner_keys) do
+    now = now()
+
+    Clock
+    |> Ash.Query.filter(owner_key in ^owner_keys and status in [:running, :paused])
+    |> Ash.Query.sort(updated_at: :desc)
+    |> Ash.read!(authorize?: false)
+    |> Enum.map(&Engine.snapshot(lazy_finish!(&1, now), now))
+    |> Enum.filter(&(&1.status in [:running, :paused]))
+  end
+
+  @doc """
   Snapshot atual. Countdown vencido é persistido como `finished` e publicado.
   """
   def snapshot(id, opts \\ []) do

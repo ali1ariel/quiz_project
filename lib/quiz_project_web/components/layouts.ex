@@ -54,6 +54,11 @@ defmodule QuizProjectWeb.Layouts do
     default: 0,
     doc: "capturas soltas sem definição (assign do hook :notify_loose_captures)"
 
+  attr :running_plan, :map,
+    default: nil,
+    doc:
+      "execução de plano rodando ou pausada (assign do hook :notify_running_plan); exibe o atalho na navbar"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -197,6 +202,8 @@ defmodule QuizProjectWeb.Layouts do
             }
           }
         </script>
+        <%!-- plano em execução (todas as larguras) --%>
+        <QuizProjectWeb.RunningPlan.widget :if={@running_plan} run={@running_plan} />
         <script :type={Phoenix.LiveView.ColocatedHook} name=".MenuDismiss">
           export default {
             mounted() {

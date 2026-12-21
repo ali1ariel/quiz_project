@@ -129,7 +129,8 @@ defmodule QuizProjectWeb.Router do
       on_mount: [
         {QuizProjectWeb.UserAuth, :ensure_authenticated},
         {QuizProjectWeb.UserAuth, :notify_attempts},
-        {QuizProjectWeb.UserAuth, :notify_loose_captures}
+        {QuizProjectWeb.UserAuth, :notify_loose_captures},
+        {QuizProjectWeb.UserAuth, :notify_running_plan}
       ] do
       live "/dashboard", DashboardLive
       live "/today", KanbanLive

@@ -162,6 +162,116 @@ defmodule QuizProjectWeb.UserAuth do
     {:cont, Phoenix.Component.assign(socket, :loose_captures_count, count)}
   end
 
+  # Execução de plano em andamento (rodando ou pausada), para o atalho na barra
+  # de navegação. Segue as mudanças de qualquer dispositivo; quando o tempo
+  # chega a zero o cliente pede a releitura (`running_plan_check`), porque o
+  # fim de um countdown só é gravado quando alguém lê o contador.
+  def on_mount(:notify_running_plan, _params, _session, socket) do
+    case socket.assigns[:current_user] do
+      nil ->
+        {:cont, Phoenix.Component.assign(socket, :running_plan, nil)}
+
+      user ->
+        if Phoenix.LiveView.connected?(socket) do
+          QuizProject.Clocks.Notifier.subscribe_plan_runs(user.id)
+        end
+
+        {:cont,
+         socket
+         |> Phoenix.Component.assign(:running_plan, initial_run(user))
+         |> Phoenix.LiveView.attach_hook(:running_plan_updates, :handle_info, &handle_plan_run/2)
+         |> Phoenix.LiveView.attach_hook(:running_plan_check, :handle_event, &handle_plan_event/3)}
+    end
+  end
+
+  defp initial_run(user) do
+    case current_run(user) do
+      nil -> nil
+      run -> Map.merge(run, %{open?: false, panel?: false})
+    end
+  end
+
+  # A execução em andamento ou, na falta dela, a que acabou de terminar.
+  defp current_run(user),
+    do: QuizProject.Plans.Run.active(user) || QuizProject.Plans.Run.finished(user)
+
+  # `:halt`: a mensagem é só desta barra; nenhuma LiveView tem cláusula para ela.
+  defp handle_plan_run({:plan_run_updated, _snapshot}, socket),
+    do: {:halt, reload_running_plan(socket)}
+
+  defp handle_plan_run(_message, socket), do: {:cont, socket}
+
+  defp handle_plan_event("running_plan_check", _params, socket),
+    do: {:halt, reload_running_plan(socket)}
+
+  defp handle_plan_event("rp_open", _params, socket), do: {:halt, put_run_ui(socket, open?: true)}
+
+  defp handle_plan_event("rp_close", _params, socket),
+    do: {:halt, put_run_ui(socket, open?: false, panel?: false)}
+
+  defp handle_plan_event("rp_panel", _params, socket) do
+    {:halt, put_run_ui(socket, panel?: not run_ui(socket, :panel?))}
+  end
+
+  defp handle_plan_event("rp_play", _params, socket),
+    do: {:halt, run_command(socket, &QuizProject.Clocks.play/1)}
+
+  defp handle_plan_event("rp_pause", _params, socket),
+    do: {:halt, run_command(socket, &QuizProject.Clocks.pause/1)}
+
+  defp handle_plan_event("rp_activity", %{"id" => id}, socket) do
+    with %{plan_id: plan_id} <- socket.assigns.running_plan do
+      QuizProject.Plans.Run.toggle_activity(plan_id, id, socket.assigns.current_user)
+    end
+
+    {:halt, reload_running_plan(socket)}
+  end
+
+  defp handle_plan_event("rp_task", %{"activity" => activity, "task" => task}, socket) do
+    with %{plan_id: plan_id} <- socket.assigns.running_plan do
+      QuizProject.Plans.Run.toggle_task(plan_id, activity, task, socket.assigns.current_user)
+    end
+
+    {:halt, reload_running_plan(socket)}
+  end
+
+  defp handle_plan_event(_event, _params, socket), do: {:cont, socket}
+
+  defp run_command(socket, fun) do
+    with %{clock_id: clock_id} <- socket.assigns.running_plan, do: fun.(clock_id)
+    reload_running_plan(socket)
+  end
+
+  defp run_ui(socket, key) do
+    case socket.assigns.running_plan do
+      %{} = run -> Map.get(run, key, false)
+      nil -> false
+    end
+  end
+
+  defp put_run_ui(socket, changes) do
+    case socket.assigns.running_plan do
+      %{} = run ->
+        Phoenix.Component.assign(socket, :running_plan, Map.merge(run, Map.new(changes)))
+
+      nil ->
+        socket
+    end
+  end
+
+  # Recarrega a execução mantendo o resumo aberto/fechado como estava.
+  defp reload_running_plan(socket) do
+    ui = %{open?: run_ui(socket, :open?), panel?: run_ui(socket, :panel?)}
+
+    run =
+      case current_run(socket.assigns.current_user) do
+        nil -> nil
+        run -> Map.merge(run, ui)
+      end
+
+    Phoenix.Component.assign(socket, :running_plan, run)
+  end
+
   defp handle_attempt_notification({:attempt_finished, _info}, socket) do
     {:cont, reload_notifications(socket)}
   end

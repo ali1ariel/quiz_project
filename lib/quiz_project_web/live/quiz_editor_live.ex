@@ -32,6 +32,7 @@ defmodule QuizProjectWeb.QuizEditorLive do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      running_plan={@running_plan}
       wide
     >
       <div class="flex flex-wrap items-center justify-between gap-3">

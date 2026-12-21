@@ -59,6 +59,7 @@ defmodule QuizProjectWeb.ContentsLive.Index do
       flash={@flash}
       current_user={@current_user}
       loose_captures_count={@loose_captures_count}
+      running_plan={@running_plan}
       active_nav={:contents}
     >
       <div class="space-y-6">

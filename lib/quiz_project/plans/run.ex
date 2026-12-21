@@ -12,6 +12,9 @@ defmodule QuizProject.Plans.Run do
   alias QuizProject.Plans
   alias QuizProject.Plans.Flatten
   alias QuizProject.Plans.Progress
+  alias QuizProject.Plans.Sounds
+  alias QuizProject.Priorities
+  alias QuizProject.Priorities.ActivityPlans
 
   def owner_key(plan), do: "plan_run:#{plan.id}"
 
@@ -22,6 +25,138 @@ defmodule QuizProject.Plans.Run do
     case Clocks.list_clocks(key) do
       [%{duration_ms: ^total_ms} = clock | _] -> Clocks.snapshot(clock.id)
       _ -> start_over(plan, total_ms)
+    end
+  end
+
+  @doc """
+  A execução de plano do usuário que está rodando ou pausada (a que roda tem
+  prioridade sobre a pausada; entre iguais, a mexida por último), ou `nil`.
+  Base do atalho e do resumo na barra de navegação: traz a etapa atual, as
+  próximas, os alertas de som e as atividades ligadas ao plano.
+  """
+  def active(%{id: user_id} = user) do
+    plans = Map.new(Plans.list_plans("user:#{user_id}"), &{owner_key(&1), &1})
+
+    plans
+    |> Map.keys()
+    |> Clocks.list_active()
+    |> Enum.sort_by(&(&1.status != :running))
+    |> List.first()
+    |> case do
+      nil -> nil
+      snapshot -> summary(Map.fetch!(plans, snapshot.owner_key), snapshot, user)
+    end
+  end
+
+  @finished_window_hours 24
+
+  @doc """
+  A execução de plano que terminou há pouco (até 24 h), para o atalho mostrar
+  "Plano concluído" até a tela final ser aberta; `nil` se não houver.
+  """
+  def finished(%{id: user_id}) do
+    plans = Map.new(Plans.list_plans("user:#{user_id}"), &{owner_key(&1), &1})
+    since = DateTime.add(DateTime.utc_now(), -@finished_window_hours * 3600, :second)
+
+    with [_ | _] = keys <- Map.keys(plans),
+         %{} = clock <- Clocks.latest_finished(keys, since) do
+      plan = Map.fetch!(plans, clock.owner_key)
+      %{status: :finished, clock_id: clock.id, plan_id: plan.id, name: plan.name}
+    else
+      _ -> nil
+    end
+  end
+
+  defp summary(plan, snapshot, user) do
+    %{steps: steps, total_ms: total} = Flatten.run(plan.tree)
+    loc = Progress.locate(steps, snapshot.elapsed_ms)
+    current = if loc, do: loc.step, else: List.last(steps)
+    upcoming = if current, do: Enum.drop(steps, current.index + 1), else: []
+
+    %{
+      clock_id: snapshot.id,
+      plan_id: plan.id,
+      name: plan.name,
+      status: snapshot.status,
+      remaining_ms: snapshot.remaining_ms,
+      elapsed_ms: min(snapshot.elapsed_ms, total),
+      total_ms: total,
+      step: current && step_info(current, plan),
+      step_count: length(steps),
+      upcoming: upcoming |> Enum.take(2) |> Enum.map(&%{name: &1.name, color: &1.color}),
+      more: max(length(upcoming) - 2, 0),
+      segments:
+        Enum.map(steps, &%{index: &1.index, color: &1.color, duration_ms: &1.duration_ms}),
+      alerts: Enum.map(steps, &alert(&1, plan)),
+      countdown_sound: Sounds.countdown(),
+      activities: activities(plan.id, user)
+    }
+  end
+
+  defp step_info(step, _plan) do
+    %{
+      index: step.index,
+      name: step.name,
+      color: step.color,
+      start_ms: step.starts_at_ms,
+      end_ms: step.starts_at_ms + step.duration_ms
+    }
+  end
+
+  # `[fim da etapa, som do fim, bip dos 3 últimos segundos?]`, na ordem das etapas.
+  defp alert(step, plan) do
+    [
+      step.starts_at_ms + step.duration_ms,
+      Sounds.for_step(step, plan.sounds),
+      not step.mute_countdown
+    ]
+  end
+
+  @doc """
+  Atividades do usuário ligadas ao plano (as descartadas ficam de fora), cada
+  uma com o checklist, para o resumo da execução.
+  """
+  def activities(plan_id, user) do
+    plan_id
+    |> ActivityPlans.list_activities(user)
+    |> Enum.filter(&(&1.status in [:pendente, :concluida]))
+    |> Enum.map(fn activity ->
+      %{
+        id: activity.id,
+        title: activity.title,
+        done?: activity.status == :concluida,
+        tasks:
+          activity.id
+          |> Priorities.list_activity_tasks()
+          |> Enum.map(&%{id: &1.id, title: &1.title, done?: &1.done})
+      }
+    end)
+  end
+
+  @doc "Conclui ou reabre uma atividade do plano, a pedido do resumo. Só as ligadas ao plano."
+  def toggle_activity(plan_id, activity_id, user) do
+    with {:ok, activity} <- linked_activity(plan_id, activity_id, user) do
+      if activity.status == :concluida,
+        do: Priorities.reopen_activity(activity, user),
+        else: Priorities.complete_activity(activity, user)
+    end
+  end
+
+  @doc "Marca ou desmarca um item do checklist de uma atividade ligada ao plano."
+  def toggle_task(plan_id, activity_id, task_id, user) do
+    with {:ok, activity} <- linked_activity(plan_id, activity_id, user),
+         %{} = task <- Enum.find(Priorities.list_activity_tasks(activity.id), &(&1.id == task_id)) do
+      Priorities.toggle_activity_task(task, activity, user)
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp linked_activity(plan_id, activity_id, user) do
+    case Enum.find(ActivityPlans.list_activities(plan_id, user), &(&1.id == activity_id)) do
+      nil -> {:error, :not_found}
+      activity -> {:ok, activity}
     end
   end
 

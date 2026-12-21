@@ -21,6 +21,7 @@ defmodule QuizProjectWeb.SettingsLive do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      running_plan={@running_plan}
       active_nav={:account}
       wide
     >
