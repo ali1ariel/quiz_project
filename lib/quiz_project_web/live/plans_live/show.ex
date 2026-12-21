@@ -8,6 +8,8 @@ defmodule QuizProjectWeb.PlansLive.Show do
 
   alias QuizProject.Plans
   alias QuizProject.Plans.TimelineViews
+  alias QuizProject.Priorities.ActivityPlans
+  alias QuizProject.Routines
   import QuizProjectWeb.PlansLive.Components
   import QuizProjectWeb.PlansLive.ViewState
 
@@ -22,6 +24,9 @@ defmodule QuizProjectWeb.PlansLive.Show do
          plan: plan,
          archived?: Plans.archived?(plan),
          nodes: plan.tree,
+         tab: "plan",
+         routines: [],
+         activities: [],
          editing_details?: false,
          selected_id: nil,
          view: TimelineViews.default(),
@@ -39,6 +44,20 @@ defmodule QuizProjectWeb.PlansLive.Show do
   end
 
   @impl true
+  def handle_event("set_tab", %{"tab" => "associations"}, socket) do
+    user = socket.assigns.current_user
+    plan_id = socket.assigns.plan.id
+
+    {:noreply,
+     assign(socket,
+       tab: "associations",
+       routines: Routines.list_routines_for_plan(plan_id, user),
+       activities: ActivityPlans.list_activities(plan_id, user)
+     )}
+  end
+
+  def handle_event("set_tab", _params, socket), do: {:noreply, assign(socket, tab: "plan")}
+
   def handle_event("set_view", %{"view" => key}, socket) do
     {:noreply, socket |> assign(view: TimelineViews.fetch_or_default(key)) |> put_timeline()}
   end
@@ -81,6 +100,29 @@ defmodule QuizProjectWeb.PlansLive.Show do
         else: MapSet.put(socket.assigns.collapsed, id)
 
     {:noreply, assign(socket, collapsed: collapsed)}
+  end
+
+  defp tab_class(true),
+    do: "-mb-px border-b-2 border-primary px-1 py-2.5 text-sm font-semibold text-primary"
+
+  defp tab_class(false),
+    do:
+      "-mb-px border-b-2 border-transparent px-1 py-2.5 text-sm font-semibold opacity-60 transition hover:opacity-100"
+
+  defp status_label(:pendente), do: "Pendente"
+  defp status_label(:concluida), do: "Concluída"
+  defp status_label(:nao_cumprida), do: "Não cumprida"
+  defp status_label(:descartada), do: "Descartada"
+
+  # Categoria › prioridade da atividade, ou só o que houver.
+  defp activity_owner(activity) do
+    owner = activity.item || (activity.habit && activity.habit.item)
+
+    case owner do
+      nil -> "sem prioridade"
+      %{category: %{name: category}, title: title} -> "#{category} › #{title}"
+      %{title: title} -> title
+    end
   end
 
   defp details_error(:blank_name), do: "Dê um nome ao template."
@@ -218,22 +260,90 @@ defmodule QuizProjectWeb.PlansLive.Show do
           Plano arquivado: só leitura. Desarquive para editar, executar ou ver o histórico.
         </p>
 
-        <p id="plan-stats" class="flex flex-wrap gap-x-5 text-sm opacity-80">
+        <nav id="plan-tabs" class="flex gap-4 border-b border-base-300">
+          <button
+            id="plan-tab-plan"
+            type="button"
+            phx-click="set_tab"
+            phx-value-tab="plan"
+            class={tab_class(@tab == "plan")}
+          >
+            Plano
+          </button>
+          <button
+            id="plan-tab-associations"
+            type="button"
+            phx-click="set_tab"
+            phx-value-tab="associations"
+            class={tab_class(@tab == "associations")}
+          >
+            Associações
+          </button>
+        </nav>
+
+        <section :if={@tab == "associations"} id="plan-associations" class="space-y-6">
+          <div class="space-y-2">
+            <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Rotinas</h2>
+            <p :if={@routines == []} id="plan-routines-empty" class="text-sm opacity-60">
+              Nenhuma rotina usa este plano.
+            </p>
+            <ul :if={@routines != []} id="plan-routines" class="space-y-2">
+              <li :for={%{routine: routine, description: description} <- @routines}>
+                <.link
+                  id={"plan-routine-#{routine.id}"}
+                  navigate={~p"/settings/routines/#{routine.id}/edit"}
+                  class="block rounded-2xl border border-base-300 px-4 py-3 transition hover:border-primary"
+                >
+                  <span class="block text-sm font-semibold">{routine.name}</span>
+                  <span class="block text-sm opacity-70">{description}</span>
+                </.link>
+              </li>
+            </ul>
+          </div>
+
+          <div class="space-y-2">
+            <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Atividades</h2>
+            <p :if={@activities == []} id="plan-activities-empty" class="text-sm opacity-60">
+              Nenhuma atividade usa este plano.
+            </p>
+            <ul :if={@activities != []} id="plan-activities" class="space-y-2">
+              <li
+                :for={activity <- @activities}
+                id={"plan-activity-#{activity.id}"}
+                class="flex items-center justify-between gap-3 rounded-2xl border border-base-300 px-4 py-3"
+              >
+                <span class="min-w-0">
+                  <span class="block truncate text-sm font-semibold">{activity.title}</span>
+                  <span class="block text-xs opacity-60">
+                    {Calendar.strftime(activity.logical_date, "%d/%m/%Y")} · {activity_owner(activity)}
+                  </span>
+                </span>
+                <span class="shrink-0 text-xs font-semibold opacity-70">
+                  {status_label(activity.status)}
+                </span>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <p :if={@tab == "plan"} id="plan-stats" class="flex flex-wrap gap-x-5 text-sm opacity-80">
           <span><b>{@timer_count}</b> cronômetros</span>
           <span><b>{@block_count}</b> blocos</span>
           <span><b>{@step_count}</b> etapas</span>
         </p>
 
         <.timeline
+          :if={@tab == "plan"}
           views={@views}
           view={@view}
           segments={@segments}
           spans={@spans}
           total_ms={@total_ms}
         />
-        <.legend :if={@view.color_from == :timer} steps={@steps} />
+        <.legend :if={@tab == "plan" and @view.color_from == :timer} steps={@steps} />
 
         <div
+          :if={@tab == "plan"}
           id="plan-tree"
           class="space-y-2.5 rounded-2xl border border-base-300 bg-base-100 p-4 shadow-sm"
         >

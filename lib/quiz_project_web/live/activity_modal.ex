@@ -13,6 +13,7 @@ defmodule QuizProjectWeb.ActivityModal do
   use QuizProjectWeb, :live_component
 
   alias QuizProject.Priorities
+  alias QuizProject.Priorities.ActivityPlans
   alias QuizProjectWeb.PrioritiesLive.Components
 
   @impl true
@@ -251,6 +252,7 @@ defmodule QuizProjectWeb.ActivityModal do
       activity: activity,
       tasks: Priorities.list_activity_tasks(activity.id),
       activity_logs: Priorities.list_activity_logs(activity.id),
+      plans: ActivityPlans.list_plans(activity.id),
       habit_streak: if(activity.habit_id, do: Priorities.habit_streak(activity.habit_id))
     )
   end
@@ -453,6 +455,28 @@ defmodule QuizProjectWeb.ActivityModal do
                 </form>
               </div>
             </div>
+
+            <section
+              :if={@active_tab == :detalhes and @plans != []}
+              id="activity-plans"
+              class="mt-6 space-y-2"
+            >
+              <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Planos</h2>
+              <ul class="space-y-2">
+                <li :for={plan <- @plans}>
+                  <.link
+                    id={"activity-plan-#{plan.id}"}
+                    navigate={~p"/plans/#{plan.id}"}
+                    class="flex items-center justify-between gap-3 rounded-2xl border border-base-300 px-4 py-3 text-sm font-semibold transition hover:border-primary hover:text-primary"
+                  >
+                    <span class="truncate">{plan.name}</span>
+                    <span :if={plan.archived_at} class="shrink-0 text-xs font-normal opacity-60">
+                      arquivado
+                    </span>
+                  </.link>
+                </li>
+              </ul>
+            </section>
 
             <div :if={@active_tab == :historico} id="activity-logs">
               <p :if={@activity_logs == []} class="text-sm opacity-60">

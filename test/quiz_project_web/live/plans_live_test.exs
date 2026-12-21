@@ -1275,4 +1275,81 @@ defmodule QuizProjectWeb.PlansLiveTest do
       assert_push_event(view, "draft_clear", %{key: ^key})
     end
   end
+
+  describe "aba Associações" do
+    test "lista as rotinas e as atividades que usam o plano", %{conn: conn, user: user} do
+      plan = plan_for(user)
+
+      {:ok, rotina} = QuizProject.Routines.create_routine(user, %{name: "Dia de trabalho"})
+
+      {:ok, _} =
+        QuizProject.Routines.add_association(rotina, user, %{
+          type: :plan,
+          plan_id: plan.id,
+          description: "criar os pomodoros"
+        })
+
+      {:ok, category} = QuizProject.Priorities.create_category(user, %{name: "Trabalho"})
+
+      {:ok, item} =
+        QuizProject.Priorities.create_item(user, category, %{item_type: :manual, title: "Rotina"})
+
+      {:ok, atividade} =
+        QuizProject.Priorities.create_activity(user, %{title: "Foco", item_id: item.id})
+
+      {:ok, _} = QuizProject.Priorities.ActivityPlans.link(atividade, plan.id, user)
+
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}")
+
+      assert has_element?(view, "#plan-tab-associations")
+      assert has_element?(view, "#plan-tree")
+      refute has_element?(view, "#plan-associations")
+
+      view |> element("#plan-tab-associations") |> render_click()
+
+      assert has_element?(view, "#plan-routine-#{rotina.id}", "criar os pomodoros")
+      assert has_element?(view, "#plan-activity-#{atividade.id}", "Trabalho › Rotina")
+      refute has_element?(view, "#plan-tree")
+
+      view |> element("#plan-tab-plan") |> render_click()
+      assert has_element?(view, "#plan-tree")
+    end
+
+    test "sem nada ligado mostra os vazios", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}")
+
+      view |> element("#plan-tab-associations") |> render_click()
+
+      assert has_element?(view, "#plan-routines-empty")
+      assert has_element?(view, "#plan-activities-empty")
+    end
+
+    test "não mostra rotinas nem atividades de outro usuário", %{conn: conn, user: user} do
+      plan = plan_for(user)
+
+      {:ok, outro} =
+        QuizProject.Accounts.register_user(
+          %{email: "alheio@teste.com", password: "senha12345"},
+          authorize?: false
+        )
+
+      {:ok, alheia} = QuizProject.Routines.create_routine(outro, %{name: "Alheia"})
+
+      # Um plano só pode ser associado pelo próprio dono; aqui forçamos o vínculo
+      # direto na tabela para provar que a consulta filtra por usuário.
+      QuizProject.Routines.Association
+      |> Ash.Changeset.for_create(
+        :create,
+        %{routine_id: alheia.id, type: :plan, plan_id: plan.id, description: "x"},
+        authorize?: false
+      )
+      |> Ash.create!()
+
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}")
+      view |> element("#plan-tab-associations") |> render_click()
+
+      assert has_element?(view, "#plan-routines-empty")
+    end
+  end
 end

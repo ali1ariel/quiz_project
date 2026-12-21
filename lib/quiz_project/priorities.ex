@@ -48,6 +48,7 @@ defmodule QuizProject.Priorities do
     resource Habit
     resource HabitOverride
     resource WalletEntry
+    resource QuizProject.Priorities.ActivityPlan
     resource PointDefaults
   end
 

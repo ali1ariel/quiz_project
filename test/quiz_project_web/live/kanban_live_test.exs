@@ -601,6 +601,42 @@ defmodule QuizProjectWeb.KanbanLiveTest do
       assert html =~ "Nenhum subitem ainda."
     end
 
+    test "mostra os planos ligados à atividade, e cada um leva ao plano", %{
+      conn: conn,
+      user: user
+    } do
+      item = manual_item(user, category(user), "Projeto")
+      act = activity(user, item, "Foco do dia")
+
+      {:ok, plano} =
+        QuizProject.Plans.create_plan("user:#{user.id}", %{
+          name: "Pomodoro",
+          tree: QuizProject.PlanFixtures.hiit_tree()
+        })
+
+      {:ok, _} = QuizProject.Priorities.ActivityPlans.link(act, plano.id, user)
+
+      {:ok, view, _html} = live(conn, ~p"/today")
+      render_click(view, "open_activity", %{"id" => act.id})
+
+      assert has_element?(view, "#activity-plan-#{plano.id}", "Pomodoro")
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               view |> element("#activity-plan-#{plano.id}") |> render_click()
+
+      assert to == "/plans/#{plano.id}"
+    end
+
+    test "sem planos ligados, a seção não aparece", %{conn: conn, user: user} do
+      item = manual_item(user, category(user), "Projeto")
+      act = activity(user, item, "Sem plano")
+
+      {:ok, view, _html} = live(conn, ~p"/today")
+      render_click(view, "open_activity", %{"id" => act.id})
+
+      refute has_element?(view, "#activity-plans")
+    end
+
     test "update_activity salva título e descrição", %{conn: conn, user: user} do
       item = manual_item(user, category(user), "Projeto")
       act = activity(user, item, "Escrever spec")
