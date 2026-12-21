@@ -1502,19 +1502,65 @@
                 Descrição (até 300 caracteres).
               </:field>
               <:field name="sounds" type="object" presence="Opcional">
-                Som do fim do plano, na chave <code>plan</code> (id do som). Vazio usa o padrão.
+                Som do fim do plano, na chave <code>plan</code>: <code>"none"</code>
+                para silêncio ou omitido para o som padrão. Outros valores são recusados.
               </:field>
               <:field name="tree" type="array" presence="Obrigatório">
-                Lista de nós. Cronômetro: <code>kind: "timer"</code>, <code>name</code>, <code>color</code>,
-                <code>duration_ms</code>
-                (1 s a 24 h), e opcionais <code>description</code>, <code>sound</code>
-                e <code>mute_countdown</code>.
-                Bloco: <code>kind: "block"</code>, <code>name</code>, <code>color</code>,
-                <code>repeat</code>
-                (1 a 99), <code>children</code>
-                (não vazio) e opcionais <code>description</code>
-                e <code>sound</code>. Máximo de 5 níveis de blocos, 500
-                etapas e 24 horas no total; ao menos um cronômetro.
+                Lista de nós, na ordem em que executam. Cada nó é um cronômetro ou um bloco
+                (campos abaixo). Limites do plano todo: 5 níveis de blocos, 500 etapas
+                (cada repetição de um bloco conta) e 24 horas no total, com ao menos um
+                cronômetro.
+              </:field>
+            </.api_fields>
+            <.api_fields title="Nó cronômetro (kind: &quot;timer&quot;)">
+              <:field name="kind" type="string" presence="Obrigatório">
+                <code>"timer"</code>.
+              </:field>
+              <:field name="name" type="string" presence="Obrigatório">
+                Nome (até 80 caracteres).
+              </:field>
+              <:field name="color" type="string" presence="Obrigatório">
+                Uma de: <code>blue</code>, <code>green</code>, <code>amber</code>, <code>red</code>, <code>gray</code>, <code>slate</code>.
+              </:field>
+              <:field name="duration_ms" type="integer" presence="Obrigatório">
+                Duração em milissegundos, de 1000 (1 s) a 86400000 (24 h).
+              </:field>
+              <:field name="description" type="string" presence="Opcional">
+                Descrição (até 300 caracteres).
+              </:field>
+              <:field name="sound" type="string" presence="Opcional">
+                <code>"none"</code> toca silêncio no fim do cronômetro; omitido usa o som padrão.
+              </:field>
+              <:field name="mute_countdown" type="boolean" presence="Opcional">
+                <code>true</code>
+                desliga os bips dos 3 últimos segundos. Omitido equivale a <code>false</code>.
+              </:field>
+              <:field name="mode" type="string" presence="Opcional">
+                Se presente, deve ser <code>"countdown"</code>; só há cronômetros regressivos.
+              </:field>
+            </.api_fields>
+            <.api_fields title="Nó bloco (kind: &quot;block&quot;)">
+              <:field name="kind" type="string" presence="Obrigatório">
+                <code>"block"</code>.
+              </:field>
+              <:field name="name" type="string" presence="Obrigatório">
+                Nome (até 80 caracteres).
+              </:field>
+              <:field name="color" type="string" presence="Obrigatório">
+                Mesmas cores do cronômetro.
+              </:field>
+              <:field name="repeat" type="integer" presence="Obrigatório">
+                Quantas vezes os filhos executam em sequência, de 1 a 99. A duração do bloco
+                é a soma dos filhos vezes <code>repeat</code>.
+              </:field>
+              <:field name="children" type="array" presence="Obrigatório">
+                Nós do bloco (cronômetros e outros blocos). Não pode ser vazio.
+              </:field>
+              <:field name="description" type="string" presence="Opcional">
+                Descrição (até 300 caracteres).
+              </:field>
+              <:field name="sound" type="string" presence="Opcional">
+                <code>"none"</code> toca silêncio no fim do bloco; omitido usa o som padrão.
               </:field>
             </.api_fields>
             <.api_fields title="Plan (resumo retornado)">
@@ -1595,6 +1641,26 @@
     ]}
   ]
 }</code></pre>
+              <div class="overflow-hidden rounded-2xl border border-base-300 bg-neutral text-neutral-content">
+                <div class="flex items-center justify-between border-b border-white/10 px-5 py-3 text-xs opacity-70">
+                  <span>Exemplo</span><span>POST /api/v1/plans/import</span>
+                </div>
+                <pre class="overflow-x-auto p-5 text-sm leading-6"><code phx-no-curly-interpolation>curl -X POST <%= url(~p"/api/v1/plans/import") %> \
+  -H 'Authorization: Bearer quiz_SEU_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d @plano.json</code></pre>
+              </div>
+              <p phx-no-curly-interpolation class="text-sm">
+                <strong>201:</strong>
+                <code>{"data": {"id": "…", "name": "Foco 25/5", "timer_count": 2, "step_count": 8, "duration_ms": 7200000, …}}</code>
+              </p>
+              <p phx-no-curly-interpolation class="text-sm">
+                <strong>422:</strong> <code>{"error": {"code": "validation_error", "details": ["Cor inválida."]}}</code>.
+                Mensagens possíveis: documento não reconhecido, versão não suportada, nome ou descrição
+                longos demais, cor ou som inválidos, duração ou repetição fora do limite, bloco vazio,
+                blocos aninhados demais, mais de 500 etapas, mais de 24 horas e plano sem cronômetro.
+                Sem o escopo <code>plans:write</code> a resposta é <code>403</code>.
+              </p>
             </.api_endpoint>
           </div>
 
@@ -1612,7 +1678,8 @@
               Exporta um plano (argumento <code>plan_id</code>); devolve o PlanDocument.
             </:field>
             <:field name="import_plan" type="POST /plans/import" presence="plans:write">
-              Importa um plano (argumento <code>data</code> com o PlanDocument).
+              Importa um plano (argumento <code>data</code>, um objeto com o PlanDocument, não uma string).
+              Exemplo: <code phx-no-curly-interpolation>{"name": "import_plan", "arguments": {"data": {"format": "quiz_project.plan", "version": 1, …}}}</code>.
             </:field>
           </.api_fields>
         </div>

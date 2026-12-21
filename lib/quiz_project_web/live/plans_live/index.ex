@@ -417,7 +417,8 @@ defmodule QuizProjectWeb.PlansLive.Index do
             <button
               id="plan-import-open"
               type="button"
-              phx-click="open_import"
+              phx-click={if(@import_open?, do: "close_import", else: "open_import")}
+              aria-expanded={to_string(@import_open?)}
               class="inline-flex h-11 items-center gap-2 rounded-xl border border-base-300 px-5 text-sm font-semibold transition hover:bg-base-200"
             >
               <.icon name="hero-arrow-up-tray" class="size-4" /> Importar
@@ -444,6 +445,19 @@ defmodule QuizProjectWeb.PlansLive.Index do
             Envie um arquivo .json exportado de um plano (máx. 1 MB) ou cole o JSON. Ele entra
             como um plano novo; a prévia mostra o que será criado.
           </p>
+          <div class="flex flex-wrap items-center gap-3">
+            <a
+              id="plan-import-download-format"
+              href={~p"/formato-importacao-cronometros.md"}
+              download="formato-importacao-cronometros.md"
+              class="inline-flex h-8 items-center gap-1.5 rounded-full border border-base-300 px-3 text-xs font-semibold transition hover:bg-base-200"
+            >
+              <.icon name="hero-arrow-down-tray" class="size-4" /> Baixar formato para IA
+            </a>
+            <span class="text-xs opacity-70">
+              Envie esse arquivo para a IA de sua preferência: ele traz as regras e exemplos para gerar o plano já no formato aceito.
+            </span>
+          </div>
           <div class="grid items-start gap-5 lg:grid-cols-2">
             <div class="min-w-0 space-y-3">
               <%!-- O input fica dentro do label (invisível, mas focável por teclado): clicar em
