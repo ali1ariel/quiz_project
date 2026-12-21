@@ -26,6 +26,9 @@ defmodule QuizProject.Accounts do
     resource GoogleCalendarConnection
   end
 
+  @doc "Escopos que um token de API pode carregar."
+  def api_scopes, do: @api_scopes
+
   @doc "Emite um token de API. O valor puro é retornado somente nesta chamada."
   def issue_api_token(%{id: user_id}, attrs \\ %{}) do
     token = "quiz_" <> (:crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false))
@@ -34,7 +37,7 @@ defmodule QuizProject.Accounts do
       user_id: user_id,
       name: Map.get(attrs, :name, "Integração API"),
       token_hash: hash_token(token),
-      scopes: @api_scopes,
+      scopes: Map.get(attrs, :scopes, @api_scopes),
       expires_at: Map.get(attrs, :expires_at)
     }
 
@@ -205,7 +208,8 @@ defmodule QuizProject.Accounts do
 
   def disconnect_google_calendar(_connection, _user), do: {:error, :unauthorized}
 
-  defp hash_token(token) do
+  @doc false
+  def hash_token(token) do
     :crypto.hash(:sha256, token)
     |> Base.encode16(case: :lower)
   end

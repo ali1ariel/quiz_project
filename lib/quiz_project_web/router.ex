@@ -42,6 +42,33 @@ defmodule QuizProjectWeb.Router do
     end
   end
 
+  # Descoberta OAuth (RFC 9728 e RFC 8414). Sem pipeline: respondem JSON para
+  # qualquer `Accept`, porque quem consulta é um cliente MCP, não um navegador.
+  scope "/", QuizProjectWeb do
+    get "/.well-known/oauth-protected-resource", OAuthMetadataController, :protected_resource
+
+    get "/.well-known/oauth-protected-resource/api/mcp",
+        OAuthMetadataController,
+        :protected_resource
+
+    get "/.well-known/oauth-authorization-server", OAuthMetadataController, :authorization_server
+  end
+
+  # Servidor de autorização OAuth 2.1 para clientes MCP (ex.: claude.ai).
+  # Sem CSRF/sessão: são chamadas máquina-a-máquina, protegidas por PKCE.
+  scope "/oauth", QuizProjectWeb do
+    post "/register", OAuthController, :register
+    post "/token", OAuthController, :token
+    post "/revoke", OAuthController, :revoke
+  end
+
+  scope "/oauth", QuizProjectWeb do
+    pipe_through [:browser, :require_authenticated_user]
+
+    get "/authorize", OAuthController, :authorize
+    post "/authorize", OAuthController, :decide
+  end
+
   scope "/api", QuizProjectWeb.Api do
     pipe_through :api
 

@@ -49,9 +49,15 @@ defmodule QuizProjectWeb.ApiAuth do
     end
   end
 
+  # `resource_metadata` (RFC 9728) é como o cliente MCP descobre o OAuth.
+  defp challenge do
+    metadata_url = QuizProjectWeb.Endpoint.url() <> "/.well-known/oauth-protected-resource"
+    "Bearer realm=\"quiz-api\", resource_metadata=\"" <> metadata_url <> "\""
+  end
+
   defp unauthorized(conn) do
     conn
-    |> put_resp_header("www-authenticate", ~s(Bearer realm="quiz-api"))
+    |> put_resp_header("www-authenticate", challenge())
     |> put_resp_content_type("application/json")
     |> send_resp(
       :unauthorized,
