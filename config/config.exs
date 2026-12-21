@@ -60,7 +60,9 @@ config :quiz_project,
     QuizProject.Notifications,
     QuizProject.AdaptiveStudy,
     QuizProject.Priorities,
-    QuizProject.Store
+    QuizProject.Store,
+    QuizProject.Clocks,
+    QuizProject.Plans
   ],
   generators: [timestamp_type: :utc_datetime]
 

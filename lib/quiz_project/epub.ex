@@ -101,7 +101,9 @@ defmodule QuizProject.Epub do
 
     {chapters, _position, _index} =
       Enum.reduce(package.spine, {[], 1, 1}, fn item, {acc, position, index} ->
-        {chapter, next_position, continuation?} = chapter(files, package, toc, item, index, position)
+        {chapter, next_position, continuation?} =
+          chapter(files, package, toc, item, index, position)
+
         new_acc = merge_or_prepend(acc, chapter, continuation?)
         on_chapter.({index, total, hd(new_acc).title})
         {new_acc, next_position, index + 1}

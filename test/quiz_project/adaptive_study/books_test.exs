@@ -406,7 +406,11 @@ defmodule QuizProject.AdaptiveStudy.BooksTest do
       assert Books.blocks_for_node(chapter.id, "no_rosca") |> Enum.map(& &1.position) == [6]
     end
 
-    test "apagar o material leva a demarcação junto", %{material: material, chapter: chapter, user: user} do
+    test "apagar o material leva a demarcação junto", %{
+      material: material,
+      chapter: chapter,
+      user: user
+    } do
       Books.demarcate(chapter, "no_rosca", [3])
       {:ok, _} = AdaptiveStudy.delete_material(material, user)
 

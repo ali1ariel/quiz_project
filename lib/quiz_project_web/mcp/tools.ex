@@ -2,6 +2,8 @@ defmodule QuizProjectWeb.Mcp.Tools do
   @moduledoc "Ferramentas MCP que espelham os endpoints JSON de /api/v1."
 
   alias QuizProject.Metrics
+  alias QuizProject.Plans
+  alias QuizProject.Plans.Transfer
   alias QuizProject.Quizzes
   alias QuizProject.Store
   alias QuizProjectWeb.Api.{Params, Serializer}
@@ -9,6 +11,7 @@ defmodule QuizProjectWeb.Mcp.Tools do
   @write_scope "quizzes:write"
   @publish_scope "quizzes:publish"
   @store_write_scope "store:write"
+  @plans_write_scope "plans:write"
 
   @option_schema %{
     type: "object",
@@ -70,6 +73,36 @@ defmodule QuizProjectWeb.Mcp.Tools do
   }
 
   @tools %{
+    "list_plans" => %{
+      description:
+        "Lista os planos de cronômetros do usuário (sem os arquivados), com o id " <>
+          "necessário para exportar.",
+      scope: nil,
+      properties: %{},
+      required: []
+    },
+    "export_plan" => %{
+      description:
+        "Exporta um plano de cronômetros como documento JSON (format quiz_project.plan), " <>
+          "que pode ser reimportado com import_plan ou pela tela Cronômetros.",
+      scope: nil,
+      properties: %{"plan_id" => %{type: "string", description: "ID do plano"}},
+      required: ["plan_id"]
+    },
+    "import_plan" => %{
+      description:
+        "Cria um plano de cronômetros a partir de um documento exportado. Sempre cria um " <>
+          "plano comum (nunca template), com ids novos; se o nome já existir, ganha o " <>
+          "sufixo \" - Copia x\".",
+      scope: @plans_write_scope,
+      properties: %{
+        "data" => %{
+          type: "object",
+          description: "Documento de exportação: format, version, name, description, sounds, tree"
+        }
+      },
+      required: ["data"]
+    },
     "create_product" => %{
       description:
         "Cadastra um produto na Wish Store. Imagens não são aceitas por aqui — a " <>
@@ -243,6 +276,26 @@ defmodule QuizProjectWeb.Mcp.Tools do
     end
   end
 
+  defp run("list_plans", _args, user) do
+    ok(%{plans: user |> plan_owner() |> Plans.list_plans() |> Enum.map(&Serializer.plan/1)})
+  end
+
+  defp run("export_plan", %{"plan_id" => id}, user) do
+    with {:ok, plan} <- Plans.get_plan(id),
+         true <- plan.owner_key == plan_owner(user) do
+      ok(Transfer.export(plan))
+    else
+      _ -> domain_error(:not_found)
+    end
+  end
+
+  defp run("import_plan", %{"data" => data}, user) when is_map(data) do
+    case Transfer.import_map(plan_owner(user), data) do
+      {:ok, plan} -> ok(Serializer.plan(plan))
+      {:error, error} -> domain_error(error)
+    end
+  end
+
   defp run("create_product", args, user) do
     case Store.create_product(user, Params.product(args)) do
       {:ok, product} -> ok(Serializer.product(product))
@@ -378,6 +431,8 @@ defmodule QuizProjectWeb.Mcp.Tools do
   end
 
   defp run(_name, _args, _user), do: validation(["argumentos inválidos"])
+
+  defp plan_owner(user), do: "user:#{user.id}"
 
   defp ok(data) do
     %{

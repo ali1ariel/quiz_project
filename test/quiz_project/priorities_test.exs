@@ -582,14 +582,14 @@ defmodule QuizProject.PrioritiesTest do
         Priorities.list_today_activities(user) |> Enum.filter(&(&1.habit_id == habit.id))
 
       assert [%{logical_date: date, status: :pendente}] = activities
-      assert date == Date.utc_today()
+      assert date == Priorities.Clock.today()
     end
 
     test "não cria instância quando o dia não é devido (semanal fora do dia)", %{user: user} do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Hábito", item_id: habit_item(user).id})
 
-      hoje_semana = Date.day_of_week(Date.utc_today())
+      hoje_semana = Date.day_of_week(Priorities.Clock.today())
       outro_dia = if hoje_semana == 1, do: 2, else: 1
 
       {:ok, habit} =
@@ -611,7 +611,7 @@ defmodule QuizProject.PrioritiesTest do
         Priorities.create_activity(user, %{
           title: "Hábito",
           habit_id: habit.id,
-          logical_date: Date.add(Date.utc_today(), -1)
+          logical_date: Date.add(Priorities.Clock.today(), -1)
         })
 
       :ok = Priorities.ensure_today_habit_instance(habit, user)
@@ -622,7 +622,7 @@ defmodule QuizProject.PrioritiesTest do
 
     test "dia devido em que o app não foi aberto vira não cumprido (backfill), sem travar o de hoje",
          %{user: user} do
-      hoje = Date.utc_today()
+      hoje = Priorities.Clock.today()
       tres_dias_atras = Date.add(hoje, -3)
 
       {:ok, habit} =
@@ -651,7 +651,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Hábito", item_id: habit_item(user).id})
 
-      hoje = Date.utc_today()
+      hoje = Priorities.Clock.today()
       ontem = Date.add(hoje, -1)
       anteontem = Date.add(hoje, -2)
 
@@ -669,7 +669,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Hábito", item_id: habit_item(user).id})
 
-      hoje = Date.utc_today()
+      hoje = Priorities.Clock.today()
 
       {:ok, activity} =
         Priorities.create_activity(user, %{title: "H", habit_id: habit.id, logical_date: hoje})
@@ -741,7 +741,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, arquivado} = Priorities.create_habit(user, %{title: "Arquivado", item_id: item.id})
       {:ok, _} = Priorities.archive_habit(arquivado, user)
 
-      tomorrow = Date.add(Date.utc_today(), 1)
+      tomorrow = Date.add(Priorities.Clock.today(), 1)
       tomorrow_weekday = Date.day_of_week(tomorrow)
 
       {:ok, _semanal} =
@@ -755,7 +755,7 @@ defmodule QuizProject.PrioritiesTest do
       schedule = Priorities.upcoming_habit_schedule(user, 7)
 
       assert length(schedule) == 7
-      assert Enum.all?(schedule, &(&1.date != Date.utc_today()))
+      assert Enum.all?(schedule, &(&1.date != Priorities.Clock.today()))
       assert Enum.at(schedule, 0).date == tomorrow
 
       titles_tomorrow = Enum.at(schedule, 0).habits |> Enum.map(& &1.title) |> Enum.sort()
@@ -775,7 +775,7 @@ defmodule QuizProject.PrioritiesTest do
     end
 
     test "evento em aberto aparece no dia marcado, resolvido some da prévia", %{user: user} do
-      daqui_a_2_dias = Date.add(Date.utc_today(), 2)
+      daqui_a_2_dias = Date.add(Priorities.Clock.today(), 2)
 
       {:ok, aberto} =
         Priorities.create_activity(user, %{
@@ -809,7 +809,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Meditar", item_id: habit_item(user).id})
 
-      amanha = Date.add(Date.utc_today(), 1)
+      amanha = Date.add(Priorities.Clock.today(), 1)
 
       assert Priorities.habit_due_on?(habit, amanha)
       assert Priorities.occurrence_title(habit, amanha) == "Meditar"
@@ -819,7 +819,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Meditar", item_id: habit_item(user).id})
 
-      amanha = Date.add(Date.utc_today(), 1)
+      amanha = Date.add(Priorities.Clock.today(), 1)
       depois = Date.add(amanha, 1)
 
       {:ok, _} = Priorities.set_habit_occurrence_override(habit, amanha, %{skipped: true}, user)
@@ -832,7 +832,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Academia", item_id: habit_item(user).id})
 
-      amanha = Date.add(Date.utc_today(), 1)
+      amanha = Date.add(Priorities.Clock.today(), 1)
       depois = Date.add(amanha, 1)
 
       {:ok, _} =
@@ -851,7 +851,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Meditar", item_id: habit_item(user).id})
 
-      amanha = Date.add(Date.utc_today(), 1)
+      amanha = Date.add(Priorities.Clock.today(), 1)
 
       {:ok, _} = Priorities.set_habit_occurrence_override(habit, amanha, %{skipped: true}, user)
       {:ok, _} = Priorities.set_habit_occurrence_override(habit, amanha, %{skipped: false}, user)
@@ -863,7 +863,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Meditar", item_id: habit_item(user).id})
 
-      amanha = Date.add(Date.utc_today(), 1)
+      amanha = Date.add(Priorities.Clock.today(), 1)
 
       {:ok, _} = Priorities.set_habit_occurrence_override(habit, amanha, %{skipped: true}, user)
       :ok = Priorities.clear_habit_occurrence_override(habit, amanha, user)
@@ -879,7 +879,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Meditar", item_id: habit_item(user).id})
 
-      hoje = Date.utc_today()
+      hoje = Priorities.Clock.today()
 
       {:ok, _} = Priorities.set_habit_occurrence_override(habit, hoje, %{skipped: true}, user)
       :ok = Priorities.ensure_today_habit_instance(habit, user)
@@ -892,7 +892,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Academia", item_id: habit_item(user).id})
 
-      hoje = Date.utc_today()
+      hoje = Priorities.Clock.today()
 
       {:ok, _} =
         Priorities.set_habit_occurrence_override(habit, hoje, %{title: "Academia - perna"}, user)
@@ -915,7 +915,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Academia", item_id: item.id})
 
-      data_corte = Date.add(Date.utc_today(), 3)
+      data_corte = Date.add(Priorities.Clock.today(), 3)
 
       {:ok, novo} =
         Priorities.change_habit_frequency_from(
@@ -942,7 +942,7 @@ defmodule QuizProject.PrioritiesTest do
       {:ok, habit} =
         Priorities.create_habit(user, %{title: "Academia", item_id: habit_item(user).id})
 
-      data_corte = Date.add(Date.utc_today(), 3)
+      data_corte = Date.add(Priorities.Clock.today(), 3)
 
       {:ok, _novo} =
         Priorities.change_habit_frequency_from(

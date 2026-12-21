@@ -135,8 +135,11 @@
           Importa bundles de materiais de Conteúdos (leitura/EPUB).
         </:field>
         <:field name="store:write" type="scope" presence="Escrita">
-          Cadastra produtos na Wish Store. Todos os tokens criados atualmente recebem todos os
-          escopos emitidos.
+          Cadastra produtos na Wish Store.
+        </:field>
+        <:field name="plans:write" type="scope" presence="Escrita">
+          Importa planos de cronômetros. Tokens emitidos antes deste escopo não o têm: gere um
+          novo token. Todos os tokens criados atualmente recebem todos os escopos emitidos.
         </:field>
       </.api_fields>
       <p class="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm leading-6">
@@ -233,7 +236,8 @@
         </p>
         <p class="text-sm leading-6 opacity-75">
           As ferramentas disponíveis espelham os endpoints REST uma a uma — cada domínio (
-          <strong>Referência</strong> abaixo) lista as suas junto com o endpoint equivalente.
+          <strong>Referência</strong>
+          abaixo) lista as suas junto com o endpoint equivalente.
         </p>
         <div class="overflow-hidden rounded-xl bg-neutral text-neutral-content">
           <div class="border-b border-white/10 px-5 py-3 text-xs opacity-70">
@@ -483,8 +487,7 @@
         <p class="mt-2 max-w-3xl leading-7 opacity-70">
           Escolha um domínio abaixo. Cada aba reúne os modelos de dados, os endpoints REST (abra
           uma rota para ver corpo, regras e resposta) e as ferramentas MCP equivalentes desse
-          domínio. Todas exigem Bearer token, exceto a emissão inicial em
-          <code>POST /auth/tokens</code>.
+          domínio. Todas exigem Bearer token, exceto a emissão inicial em <code>POST /auth/tokens</code>.
         </p>
       </div>
 
@@ -492,6 +495,7 @@
         <input type="radio" name="ref-tabs" id="ref-tab-quizzes" class="hidden" checked />
         <input type="radio" name="ref-tabs" id="ref-tab-store" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-metrics" class="hidden" />
+        <input type="radio" name="ref-tabs" id="ref-tab-plans" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-study" class="hidden" />
 
         <div class="flex flex-wrap gap-2" role="tablist">
@@ -512,6 +516,12 @@
             class="cursor-pointer rounded-full border border-base-300 bg-base-100 px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:border-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:bg-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:text-primary-content"
           >
             Métricas
+          </label>
+          <label
+            for="ref-tab-plans"
+            class="cursor-pointer rounded-full border border-base-300 bg-base-100 px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary group-has-[#ref-tab-plans:checked]/ref-tabs:border-primary group-has-[#ref-tab-plans:checked]/ref-tabs:bg-primary group-has-[#ref-tab-plans:checked]/ref-tabs:text-primary-content"
+          >
+            Cronômetros
           </label>
           <label
             for="ref-tab-study"
@@ -538,8 +548,12 @@
               <:field name="active" type="boolean" presence="Sempre">
                 Se <code>false</code>, o link existe, mas não aceita novas respostas.
               </:field>
-              <:field name="inserted_at" type="datetime" presence="Sempre">Data de criação.</:field>
-              <:field name="updated_at" type="datetime" presence="Sempre">Última alteração.</:field>
+              <:field name="inserted_at" type="datetime" presence="Sempre">
+                Data de criação.
+              </:field>
+              <:field name="updated_at" type="datetime" presence="Sempre">
+                Última alteração.
+              </:field>
               <:field name="versions" type="VersionSummary[]" presence="Sempre">
                 Versões da mais recente para a mais antiga. Cada item tem <code>id</code>, <code>version_number</code>, <code>name</code>, <code>status</code>,
                 <code>published_at</code>
@@ -549,7 +563,9 @@
 
             <.api_fields title="Version · versão completa">
               <:field name="id" type="UUID" presence="Sempre">Identificador da versão.</:field>
-              <:field name="quiz_id" type="UUID" presence="Sempre">Identificador do quiz pai.</:field>
+              <:field name="quiz_id" type="UUID" presence="Sempre">
+                Identificador do quiz pai.
+              </:field>
               <:field name="version_number" type="integer" presence="Sempre">
                 Começa em 1 e cresce a cada novo rascunho.
               </:field>
@@ -575,8 +591,12 @@
               <:field name="changelog" type="string[]" presence="Sempre">
                 Resumo de alterações gerado na publicação.
               </:field>
-              <:field name="inserted_at" type="datetime" presence="Sempre">Data de criação.</:field>
-              <:field name="updated_at" type="datetime" presence="Sempre">Última alteração.</:field>
+              <:field name="inserted_at" type="datetime" presence="Sempre">
+                Data de criação.
+              </:field>
+              <:field name="updated_at" type="datetime" presence="Sempre">
+                Última alteração.
+              </:field>
               <:field name="questions" type="Question[]" presence="Sempre">
                 Questões ordenadas por <code>position</code>.
               </:field>
@@ -621,7 +641,9 @@
             </.api_fields>
 
             <.api_fields title="Option">
-              <:field name="id" type="UUID" presence="Sempre">Identificador da alternativa.</:field>
+              <:field name="id" type="UUID" presence="Sempre">
+                Identificador da alternativa.
+              </:field>
               <:field name="identity_key" type="UUID" presence="Sempre">
                 Identidade estável entre versões.
               </:field>
@@ -723,7 +745,11 @@
                 <:field name="unequal_weights" type="boolean" presence="Opcional · padrão false">
                   Ativa pesos por questão.
                 </:field>
-                <:field name="question_order_mode" type="enum" presence="Opcional · padrão fixed">
+                <:field
+                  name="question_order_mode"
+                  type="enum"
+                  presence="Opcional · padrão fixed"
+                >
                   <code>fixed</code>, <code>random</code> ou <code>ai</code>.
                 </:field>
               </.api_fields>
@@ -887,7 +913,9 @@
                   ID da versão obtido em <code>Quiz.versions</code>.
                 </:field>
               </.api_fields>
-              <p class="text-sm">Retorna a versão completa, com todas as questões e alternativas.</p>
+              <p class="text-sm">
+                Retorna a versão completa, com todas as questões e alternativas.
+              </p>
             </.api_endpoint>
 
             <.api_endpoint
@@ -943,7 +971,8 @@
             >
               <p class="text-sm leading-6 opacity-75">
                 Valida, publica e congela o rascunho. Também gera tags internas de IA e o changelog.
-                Não recebe body. Se houver problemas de conteúdo, retorna <code>422</code> com todos
+                Não recebe body. Se houver problemas de conteúdo, retorna <code>422</code>
+                com todos
                 os erros em <code>error.details</code>.
               </p>
               <div class="rounded-xl border border-base-300 bg-base-100 p-4 text-sm leading-6">
@@ -998,7 +1027,8 @@
                   Peso da questão.
                 </:field>
                 <:field name="options" type="OptionInput[]" presence="Opcional · padrão []">
-                  Alternativas com <code>text</code>, <code>correct</code> e <code>position</code>.
+                  Alternativas com <code>text</code>, <code>correct</code>
+                  e <code>position</code>.
                 </:field>
               </.api_fields>
               <pre class="overflow-x-auto rounded-xl bg-neutral p-4 text-sm leading-6 text-neutral-content"><code phx-no-curly-interpolation>{
@@ -1034,7 +1064,11 @@
                 <:field name="options[].text" type="string" presence="Opcional">
                   Texto da alternativa.
                 </:field>
-                <:field name="options[].correct" type="boolean" presence="Opcional · padrão false">
+                <:field
+                  name="options[].correct"
+                  type="boolean"
+                  presence="Opcional · padrão false"
+                >
                   Participa do gabarito.
                 </:field>
                 <:field name="options[].position" type="integer" presence="Opcional · padrão 0">
@@ -1144,7 +1178,9 @@
                   <code>POST /quizzes</code> ou <code>POST /quizzes/import</code>
                 </p>
                 <p class="mt-1 text-sm leading-6 opacity-70">
-                  Guarde <code>data.id</code> como VERSION_ID e <code>data.quiz_id</code> como QUIZ_ID.
+                  Guarde <code>data.id</code>
+                  como VERSION_ID e <code>data.quiz_id</code>
+                  como QUIZ_ID.
                 </p>
               </li>
               <li class="rounded-2xl border border-base-300 p-5">
@@ -1156,14 +1192,18 @@
               </li>
               <li class="rounded-2xl border border-base-300 p-5">
                 <span class="text-xs font-bold text-primary">3 · VALIDAR</span>
-                <p class="mt-2 font-semibold"><code>POST /quiz-versions/VERSION_ID/validate</code></p>
+                <p class="mt-2 font-semibold">
+                  <code>POST /quiz-versions/VERSION_ID/validate</code>
+                </p>
                 <p class="mt-1 text-sm leading-6 opacity-70">
                   Prossiga apenas quando <code>data.valid</code> for <code>true</code>.
                 </p>
               </li>
               <li class="rounded-2xl border border-base-300 p-5">
                 <span class="text-xs font-bold text-primary">4 · PUBLICAR</span>
-                <p class="mt-2 font-semibold"><code>POST /quiz-versions/VERSION_ID/publish</code></p>
+                <p class="mt-2 font-semibold">
+                  <code>POST /quiz-versions/VERSION_ID/publish</code>
+                </p>
                 <p class="mt-1 text-sm leading-6 opacity-70">
                   A versão se torna imutável. Use <code>POST /quizzes/QUIZ_ID/drafts</code>
                   para a próxima edição.
@@ -1193,8 +1233,12 @@
               <:field name="link_text" type="string" presence="Opcional">
                 Texto exibido para o link externo.
               </:field>
-              <:field name="inserted_at" type="datetime" presence="Sempre">Data de criação.</:field>
-              <:field name="updated_at" type="datetime" presence="Sempre">Última alteração.</:field>
+              <:field name="inserted_at" type="datetime" presence="Sempre">
+                Data de criação.
+              </:field>
+              <:field name="updated_at" type="datetime" presence="Sempre">
+                Última alteração.
+              </:field>
             </.api_fields>
           </div>
 
@@ -1268,7 +1312,8 @@
                 Números agregados de Prioridades, Kanban e Wish Store da conta autenticada — para
                 auditar se os preços da loja fazem sentido perto do ritmo de ganho de pontos, e
                 servir de base para visões próprias. Não recebe query params nem path params; sempre
-                traz o panorama completo. Os mapas de contagem (<code>by_type</code>, <code>by_tier</code>
+                traz o panorama completo. Os mapas de contagem (<code>by_type</code>,
+                <code>by_tier</code>
                 etc.) não têm um veredito embutido — são só os números, pra quem consumir decidir.
               </p>
               <.api_fields title="data.priorities">
@@ -1317,10 +1362,12 @@
                   Capturas soltas (sem item nem hábito associado).
                 </:field>
                 <:field name="completion_rate" type="number | null" presence="Sempre">
-                  Concluídas ÷ resolvidas (flow <code>feito</code>); <code>null</code> sem nenhuma resolvida ainda.
+                  Concluídas ÷ resolvidas (flow <code>feito</code>); <code>null</code>
+                  sem nenhuma resolvida ainda.
                 </:field>
                 <:field name="recent" type="object" presence="Sempre">
-                  Recorte dos últimos <code>window_days</code> dias (30 por padrão): <code>count</code>, <code>completed_count</code>
+                  Recorte dos últimos <code>window_days</code>
+                  dias (30 por padrão): <code>count</code>, <code>completed_count</code>
                   e <code>store_points_earned</code>.
                 </:field>
               </.api_fields>
@@ -1329,7 +1376,10 @@
                   Total de produtos cadastrados.
                 </:field>
                 <:field name="price_stats" type="object" presence="Sempre">
-                  <code>min</code>, <code>max</code>, <code>avg</code> e <code>median</code> dos preços; tudo <code>null</code> sem nenhum produto.
+                  <code>min</code>, <code>max</code>, <code>avg</code>
+                  e <code>median</code>
+                  dos preços; tudo <code>null</code>
+                  sem nenhum produto.
                 </:field>
                 <:field name="redemptions" type="object" presence="Sempre">
                   <code>count</code> e <code>total_points_spent</code> de todos os resgates.
@@ -1355,8 +1405,10 @@
                   Saldo atual da carteira de pontos.
                 </:field>
                 <:field name="products" type="object[]" presence="Sempre">
-                  Cada item: <code>id</code>, <code>name</code>, <code>price</code>, <code>days_of_earning</code>
-                  (preço ÷ ritmo médio; <code>null</code> sem ganho registrado na janela) e <code>affordable_now</code>
+                  Cada item: <code>id</code>, <code>name</code>, <code>price</code>,
+                  <code>days_of_earning</code>
+                  (preço ÷ ritmo médio; <code>null</code>
+                  sem ganho registrado na janela) e <code>affordable_now</code>
                   (se o saldo atual cobre o preço).
                 </:field>
               </.api_fields>
@@ -1423,6 +1475,149 @@
         </div>
 
         <div
+          id="ref-panel-plans"
+          data-ref-panel="ref-tab-plans"
+          class="hidden space-y-6 group-has-[#ref-tab-plans:checked]/ref-tabs:block"
+        >
+          <div class="space-y-4">
+            <h3 class="text-xl font-bold">Documento de plano</h3>
+            <p class="text-sm leading-6 opacity-75">
+              É o mesmo JSON do botão <strong>Exportar</strong>
+              (tela do plano) e do botão <strong>Importar</strong>
+              (tela Cronômetros). Os ids dos nós não são exportados e são
+              ignorados na importação: cada importação gera ids novos.
+            </p>
+            <.api_fields title="PlanDocument">
+              <:field name="format" type="string" presence="Obrigatório">
+                Sempre <code>"quiz_project.plan"</code>. Outro valor é recusado.
+              </:field>
+              <:field name="version" type="integer" presence="Obrigatório">
+                Versão do formato; hoje <code>1</code>. Versão maior é recusada.
+              </:field>
+              <:field name="name" type="string" presence="Obrigatório">
+                Nome do plano (até 80 caracteres). Se a conta já tem um plano com esse nome, o
+                importado vira <code>"nome - Copia 1"</code> (ou o menor número livre).
+              </:field>
+              <:field name="description" type="string" presence="Opcional">
+                Descrição (até 300 caracteres).
+              </:field>
+              <:field name="sounds" type="object" presence="Opcional">
+                Som do fim do plano, na chave <code>plan</code> (id do som). Vazio usa o padrão.
+              </:field>
+              <:field name="tree" type="array" presence="Obrigatório">
+                Lista de nós. Cronômetro: <code>kind: "timer"</code>, <code>name</code>, <code>color</code>,
+                <code>duration_ms</code>
+                (1 s a 24 h), e opcionais <code>description</code>, <code>sound</code>
+                e <code>mute_countdown</code>.
+                Bloco: <code>kind: "block"</code>, <code>name</code>, <code>color</code>,
+                <code>repeat</code>
+                (1 a 99), <code>children</code>
+                (não vazio) e opcionais <code>description</code>
+                e <code>sound</code>. Máximo de 5 níveis de blocos, 500
+                etapas e 24 horas no total; ao menos um cronômetro.
+              </:field>
+            </.api_fields>
+            <.api_fields title="Plan (resumo retornado)">
+              <:field name="id" type="UUID" presence="Sempre">Identificador do plano.</:field>
+              <:field name="name" type="string" presence="Sempre">Nome do plano.</:field>
+              <:field name="description" type="string" presence="Opcional">Descrição.</:field>
+              <:field name="template" type="boolean" presence="Sempre">
+                Se é um template. Planos importados nunca são templates.
+              </:field>
+              <:field name="archived" type="boolean" presence="Sempre">Se está arquivado.</:field>
+              <:field name="timer_count" type="integer" presence="Sempre">
+                Quantidade de cronômetros.
+              </:field>
+              <:field name="step_count" type="integer" presence="Sempre">
+                Etapas na execução (cada repetição conta).
+              </:field>
+              <:field name="duration_ms" type="integer" presence="Sempre">
+                Duração total em milissegundos.
+              </:field>
+              <:field name="inserted_at" type="datetime" presence="Sempre">
+                Data de criação.
+              </:field>
+              <:field name="updated_at" type="datetime" presence="Sempre">
+                Última alteração.
+              </:field>
+            </.api_fields>
+          </div>
+
+          <div class="space-y-3">
+            <h3 class="text-lg font-bold">Planos</h3>
+
+            <.api_endpoint
+              id="endpoint-list-plans"
+              method="GET"
+              path="/api/v1/plans"
+              scope="token válido"
+              response="200 · Plan[]"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Planos da conta autenticada, sem os arquivados, os mais recentes primeiro. Serve
+                para descobrir o <code>id</code> a exportar.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-export-plan"
+              method="GET"
+              path="/api/v1/plans/ID/export"
+              scope="token válido"
+              response="200 · PlanDocument"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Devolve o documento de exportação do plano em <code>data</code>. Funciona também
+                para templates e planos arquivados. Plano inexistente ou de outra conta responde <code>404</code>.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-import-plan"
+              method="POST"
+              path="/api/v1/plans/import"
+              scope="plans:write"
+              response="201 · Plan"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                O body é o próprio <code>PlanDocument</code>. Cria um plano comum na conta
+                autenticada (nunca um template). Documento inválido responde <code>422</code> com
+                a lista de problemas em <code>error.details</code>.
+              </p>
+              <pre class="overflow-x-auto rounded-xl bg-neutral p-4 text-sm leading-6 text-neutral-content"><code phx-no-curly-interpolation>{
+  "format": "quiz_project.plan",
+  "version": 1,
+  "name": "Foco 25/5",
+  "tree": [
+    {"kind": "block", "name": "Ciclo", "color": "slate", "repeat": 4, "children": [
+      {"kind": "timer", "name": "Foco", "color": "blue", "duration_ms": 1500000},
+      {"kind": "timer", "name": "Pausa", "color": "green", "duration_ms": 300000}
+    ]}
+  ]
+}</code></pre>
+            </.api_endpoint>
+          </div>
+
+          <.api_fields
+            id="plans-mcp-tools"
+            title="Ferramentas MCP equivalentes"
+            name_label="Ferramenta"
+            type_label="Endpoint REST"
+            presence_label="Escopo"
+          >
+            <:field name="list_plans" type="GET /plans" presence="token válido">
+              Lista os planos da conta, com o id para exportar.
+            </:field>
+            <:field name="export_plan" type="GET /plans/ID/export" presence="token válido">
+              Exporta um plano (argumento <code>plan_id</code>); devolve o PlanDocument.
+            </:field>
+            <:field name="import_plan" type="POST /plans/import" presence="plans:write">
+              Importa um plano (argumento <code>data</code> com o PlanDocument).
+            </:field>
+          </.api_fields>
+        </div>
+
+        <div
           id="ref-panel-study"
           data-ref-panel="ref-tab-study"
           class="hidden space-y-6 group-has-[#ref-tab-study:checked]/ref-tabs:block"
@@ -1438,8 +1633,10 @@
               response="200 · materials_imported"
             >
               <p class="text-sm leading-6 opacity-75">
-                Recebe um bundle <code>.tar.gz</code> (multipart, campo <code>bundle</code>) gerado
-                por <code>mix study.export</code> e substitui os materiais nele contidos, sempre
+                Recebe um bundle <code>.tar.gz</code>
+                (multipart, campo <code>bundle</code>) gerado
+                por <code>mix study.export</code>
+                e substitui os materiais nele contidos, sempre
                 associados à conta autenticada. Pensado pra sincronizar conteúdo entre ambientes —
                 não é um formato pra um agente de IA gerar do zero.
               </p>

@@ -85,6 +85,10 @@ defmodule QuizProjectWeb.Router do
     get "/metrics", MetricsController, :index
 
     post "/products", ProductController, :create
+
+    get "/plans", PlanController, :index
+    post "/plans/import", PlanController, :import
+    get "/plans/:id/export", PlanController, :export
   end
 
   scope "/api", QuizProjectWeb do
@@ -110,6 +114,11 @@ defmodule QuizProjectWeb.Router do
     get "/contents/:id/book.css", BookStyleController, :show
     get "/contents/:id/images/*path", BookImageController, :show
     get "/wish-store/products/:product_id/images/:id", ProductImageController, :show
+    get "/plans/:id/export", PlanExportController, :show
+
+    # Antigas telas do contador: seguem funcionando como atalho para a aba nova.
+    get "/clocks", ClockRedirectController, :index
+    get "/clocks/:id", ClockRedirectController, :index
 
     # Vínculo de conta (não login): fica junto de /settings, sob o pipeline
     # autenticado, não sob o pipeline de /login e /register.
@@ -167,6 +176,15 @@ defmodule QuizProjectWeb.Router do
       live "/wish-store", WishStoreLive.Store
       live "/wish-store/wallet", WishStoreLive.Wallet
       live "/wish-store/:id", WishStoreLive.Show
+
+      # Planos de cronômetros. `/new` antes de `/:id`.
+      live "/plans", PlansLive.Index
+      live "/plans/new", PlansLive.Form
+      live "/plans/:id", PlansLive.Show
+      live "/plans/:id/edit", PlansLive.Form
+      live "/plans/:id/run", PlansLive.Run
+      live "/plans/:id/history", PlansLive.ExecutionIndex
+      live "/plans/:id/history/:session_id", PlansLive.ExecutionShow
     end
   end
 

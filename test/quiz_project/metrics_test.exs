@@ -35,7 +35,10 @@ defmodule QuizProject.MetricsTest do
     {:ok, product} =
       Store.create_product(
         user,
-        Map.merge(%{name: "Vale-café", description: "Um café por conta da casa.", price: 100}, attrs)
+        Map.merge(
+          %{name: "Vale-café", description: "Um café por conta da casa.", price: 100},
+          attrs
+        )
       )
 
     product

@@ -197,6 +197,42 @@ defmodule QuizProjectWeb.Api.OpenApiController do
           }
         }
       },
+      "/plans" => %{
+        get: %{
+          operationId: "listPlans",
+          summary: "Lista os planos de cronômetros da conta",
+          description: "Sem os arquivados, os mais recentes primeiro.",
+          responses: %{"200" => data_response("Planos", array_of("Plan"))}
+        }
+      },
+      "/plans/{id}/export" => %{
+        get: %{
+          operationId: "exportPlan",
+          summary: "Exporta um plano como documento JSON",
+          description:
+            "O mesmo documento do botão Exportar da interface. Funciona para templates e " <>
+              "arquivados.",
+          parameters: [id_param("ID do plano")],
+          responses: %{
+            "200" => data_response("Documento do plano", ref("PlanDocument")),
+            "404" => error_response("Inexistente ou de outra conta")
+          }
+        }
+      },
+      "/plans/import" => %{
+        post: %{
+          operationId: "importPlan",
+          summary: "Importa um plano a partir do documento exportado",
+          description:
+            "Cria um plano comum (nunca template) com ids novos; nome repetido ganha o " <>
+              "sufixo \" - Copia x\". Requer o escopo plans:write.",
+          requestBody: json_body("PlanDocument", required: true),
+          responses: %{
+            "201" => data_response("Plano criado", ref("Plan")),
+            "422" => error_response("Documento inválido")
+          }
+        }
+      },
       "/metrics" => %{
         get: %{
           operationId: "getMetrics",
@@ -328,6 +364,39 @@ defmodule QuizProjectWeb.Api.OpenApiController do
           updated_at: %{type: "string", format: "date-time"}
         }
       },
+      "Plan" => %{
+        type: "object",
+        properties: %{
+          id: %{type: "string", format: "uuid"},
+          name: %{type: "string"},
+          description: %{type: "string", nullable: true},
+          template: %{type: "boolean"},
+          archived: %{type: "boolean"},
+          timer_count: %{type: "integer"},
+          step_count: %{type: "integer", description: "Etapas na execução (cada repetição conta)"},
+          duration_ms: %{type: "integer"},
+          inserted_at: %{type: "string", format: "date-time"},
+          updated_at: %{type: "string", format: "date-time"}
+        }
+      },
+      "PlanDocument" => %{
+        type: "object",
+        required: ["format", "version", "name", "tree"],
+        properties: %{
+          format: %{type: "string", enum: ["quiz_project.plan"]},
+          version: %{type: "integer", enum: [1]},
+          name: %{type: "string", maxLength: 80},
+          description: %{type: "string", nullable: true, maxLength: 300},
+          sounds: %{type: "object", description: "Som do fim do plano: {\"plan\": \"id-do-som\"}"},
+          tree: %{
+            type: "array",
+            description:
+              "Nós `timer` (name, color, duration_ms, ...) e `block` (name, color, repeat, " <>
+                "children, ...). Ids são ignorados na importação.",
+            items: %{type: "object"}
+          }
+        }
+      },
       "ProductInput" => %{
         type: "object",
         required: ["name", "description", "price"],
@@ -341,7 +410,8 @@ defmodule QuizProjectWeb.Api.OpenApiController do
           },
           link_text: %{
             type: "string",
-            description: "Texto exibido para o link externo (opcional, exigido junto com link_url)"
+            description:
+              "Texto exibido para o link externo (opcional, exigido junto com link_url)"
           }
         }
       },
@@ -360,12 +430,14 @@ defmodule QuizProjectWeb.Api.OpenApiController do
                   by_type: %{
                     type: "object",
                     additionalProperties: %{type: "integer"},
-                    description: "Contagem por item_type: book, quiz_goal, course, checklist, manual"
+                    description:
+                      "Contagem por item_type: book, quiz_goal, course, checklist, manual"
                   },
                   by_tier: %{
                     type: "object",
                     additionalProperties: %{type: "integer"},
-                    description: "Contagem por tier (S/A/B/C/D); itens sem tier somam na chave \"nil\""
+                    description:
+                      "Contagem por tier (S/A/B/C/D); itens sem tier somam na chave \"nil\""
                   },
                   total_store_points: %{type: "integer"}
                 }
@@ -477,7 +549,8 @@ defmodule QuizProjectWeb.Api.OpenApiController do
                     price: %{type: "integer"},
                     days_of_earning: %{
                       type: ["number", "null"],
-                      description: "price ÷ avg_daily_earning; null sem ganho registrado na janela"
+                      description:
+                        "price ÷ avg_daily_earning; null sem ganho registrado na janela"
                     },
                     affordable_now: %{
                       type: "boolean",

@@ -111,7 +111,8 @@ defmodule QuizProjectWeb.PrioritiesLive.Browse do
           <p class="text-sm opacity-70">
             {if @live_action == :archived,
               do: "Itens arquivados, de qualquer categoria.",
-              else: "Todos os seus itens, de qualquer categoria, filtráveis por categoria, tag e tipo."}
+              else:
+                "Todos os seus itens, de qualquer categoria, filtráveis por categoria, tag e tipo."}
           </p>
         </div>
 

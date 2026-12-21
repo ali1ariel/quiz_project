@@ -39,11 +39,12 @@ defmodule QuizProjectWeb.ApiControllerTest do
         operation["operationId"]
       end
 
-    assert length(operation_ids) == 15
+    assert length(operation_ids) == 18
     assert "importQuiz" in operation_ids
     assert "publishQuizVersion" in operation_ids
     assert "createProduct" in operation_ids
     assert "getMetrics" in operation_ids
+    assert Enum.all?(~w(listPlans exportPlan importPlan), &(&1 in operation_ids))
 
     # Emissão e revogação de token ficam fora do schema de propósito.
     refute Enum.any?(Map.keys(spec["paths"]), &String.contains?(&1, "auth"))
