@@ -96,6 +96,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      active_nav={:plans}
     >
       <div id="plan-show" class="mx-auto max-w-5xl space-y-4">
         <div class="flex flex-wrap items-end justify-between gap-4">

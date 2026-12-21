@@ -497,6 +497,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      active_nav={:plans}
     >
       <.form for={@form} id="plan-form" phx-change="validate" phx-submit="save">
         <div

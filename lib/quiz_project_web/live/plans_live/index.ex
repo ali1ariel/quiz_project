@@ -406,6 +406,7 @@ defmodule QuizProjectWeb.PlansLive.Index do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      active_nav={:plans}
     >
       <div id="plans-index" class="mx-auto max-w-6xl space-y-6">
         <%!-- `min-h-11` é a altura do botão "Novo plano": sem ele (cronômetro simples,

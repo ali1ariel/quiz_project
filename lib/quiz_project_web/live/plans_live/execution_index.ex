@@ -65,6 +65,7 @@ defmodule QuizProjectWeb.PlansLive.ExecutionIndex do
       current_user={@current_user}
       notifications={@notifications}
       loose_captures_count={@loose_captures_count}
+      active_nav={:plans}
     >
       <div id="plan-executions" class="mx-auto max-w-4xl space-y-7">
         <div class="space-y-4 sm:space-y-5">

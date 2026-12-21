@@ -18,6 +18,16 @@ defmodule QuizProjectWeb.PlansLiveTest do
     plan
   end
 
+  describe "navegação principal" do
+    test "o header leva a Cronômetros e marca o item como ativo", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      assert has_element?(view, ~s(#desktop-nav-plans[href="/plans"]))
+      assert has_element?(view, ~s(#mobile-nav-plans[href="/plans"]))
+      assert has_element?(view, ~s(#desktop-nav-plans[aria-current="page"]))
+    end
+  end
+
   describe "lista" do
     test "estado vazio e link para criar", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/plans")
