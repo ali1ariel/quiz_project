@@ -12,9 +12,12 @@ defmodule QuizProjectWeb.PlansLive.Index do
   alias QuizProject.Plans.Duration
   alias QuizProject.Plans.Notifier, as: PlansNotifier
   alias QuizProject.Plans.Palette
+  alias QuizProject.Plans.Preview
   alias QuizProject.Plans.Sounds
+  alias QuizProject.Plans.Transfer
+  alias QuizProject.Plans.Tree
   import QuizProjectWeb.PlansLive.ClockParts, only: [history_modal: 1, screen: 1]
-  import QuizProjectWeb.PlansLive.IndexParts, only: [card: 1]
+  import QuizProjectWeb.PlansLive.IndexParts, only: [card: 1, thumb: 1]
 
   # A aba "archived" fica encostada à direita da barra.
   @tabs ~w(plans templates clocks archived)
@@ -34,7 +37,19 @@ defmodule QuizProjectWeb.PlansLive.Index do
        duration_draft: nil,
        focus?: false,
        history_open?: false,
+       import_open?: false,
+       import_errors: [],
+       import_text: "",
+       import_file: nil,
+       import_preview: nil,
        members: Map.new(~w(plans templates), &{&1, MapSet.new()})
+     )
+     |> allow_upload(:plan_file,
+       accept: ~w(.json application/json),
+       max_entries: 1,
+       max_file_size: 1_000_000,
+       auto_upload: true,
+       progress: &handle_progress/3
      )
      |> put_counts()
      |> stream(:items, [])
@@ -67,7 +82,12 @@ defmodule QuizProjectWeb.PlansLive.Index do
        members: members,
        duration_draft: nil,
        focus?: false,
-       history_open?: false
+       history_open?: false,
+       import_open?: false,
+       import_errors: [],
+       import_text: "",
+       import_file: nil,
+       import_preview: nil
      )
      |> put_counts()
      |> load_clock(tab)
@@ -141,9 +161,48 @@ defmodule QuizProjectWeb.PlansLive.Index do
     end
   end
 
+  # -- importar --------------------------------------------------------------
+
+  def handle_event("open_import", _params, socket), do: {:noreply, reset_import(socket, true)}
+
+  def handle_event("close_import", _params, socket) do
+    socket =
+      Enum.reduce(
+        socket.assigns.uploads.plan_file.entries,
+        socket,
+        &cancel_upload(&2, :plan_file, &1.ref)
+      )
+
+    {:noreply, reset_import(socket, false)}
+  end
+
+  # Arquivo ainda enviando (ou recusado): só sai da fila.
+  def handle_event("cancel_import_file", %{"ref" => ref}, socket),
+    do: {:noreply, cancel_upload(socket, :plan_file, ref)}
+
+  # Arquivo já lido: descarta o conteúdo e volta a zona de soltar.
+  def handle_event("clear_import_file", _params, socket),
+    do: {:noreply, socket |> assign(import_file: nil, import_errors: []) |> put_preview()}
+
+  # Guarda o texto colado (não se perde ao errar) e atualiza a prévia.
+  def handle_event("validate_import", params, socket),
+    do: {:noreply, socket |> assign(import_text: params["json"] || "") |> put_preview()}
+
+  # O arquivo escolhido tem prioridade sobre o texto colado.
+  def handle_event("import", params, socket) do
+    socket = socket |> assign(import_text: params["json"] || "") |> put_preview()
+
+    case import_source(socket) do
+      nil ->
+        {:noreply, assign(socket, import_errors: ["Escolha um arquivo .json ou cole o JSON."])}
+
+      json ->
+        finish_import(socket, Transfer.import_json(owner_key(socket), json))
+    end
+  end
+
   # -- cronômetro simples ----------------------------------------------------
 
-  @impl true
   def handle_event("play", _params, socket), do: command(socket, &Clocks.play/1)
   def handle_event("pause", _params, socket), do: command(socket, &Clocks.pause/1)
   def handle_event("reset", _params, socket), do: command(socket, &Clocks.reset/1)
@@ -264,6 +323,55 @@ defmodule QuizProjectWeb.PlansLive.Index do
 
   # -- lista -----------------------------------------------------------------
 
+  # Com `auto_upload`, o arquivo sobe assim que é escolhido; ao terminar, o texto
+  # é lido na hora (o upload é consumido) para alimentar a prévia.
+  defp handle_progress(:plan_file, %{done?: true} = entry, socket) do
+    [file] =
+      consume_uploaded_entries(socket, :plan_file, fn %{path: path}, _entry ->
+        {:ok, %{name: entry.client_name, size: entry.client_size, content: File.read!(path)}}
+      end)
+
+    {:noreply, socket |> assign(import_file: file, import_errors: []) |> put_preview()}
+  end
+
+  defp handle_progress(:plan_file, _entry, socket), do: {:noreply, socket}
+
+  defp reset_import(socket, open?) do
+    socket
+    |> assign(import_open?: open?, import_errors: [], import_text: "", import_file: nil)
+    |> put_preview()
+  end
+
+  defp import_source(%{assigns: %{import_file: %{content: content}}}), do: content
+
+  defp import_source(%{assigns: %{import_text: text}}) do
+    case String.trim(text) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  # `nil` = nada escolhido ainda; senão `{:ok, attrs}` ou `{:error, mensagens}`.
+  defp put_preview(socket) do
+    preview =
+      case import_source(socket) do
+        nil -> nil
+        json -> Transfer.preview_json(owner_key(socket), json)
+      end
+
+    assign(socket, import_preview: preview)
+  end
+
+  defp finish_import(socket, {:ok, plan}) do
+    {:noreply,
+     socket
+     |> put_flash(:info, "\"#{plan.name}\" importado.")
+     |> push_navigate(to: ~p"/plans/#{plan.id}")}
+  end
+
+  defp finish_import(socket, {:error, errors}),
+    do: {:noreply, assign(socket, import_errors: errors)}
+
   defp owner_key(socket), do: "user:#{socket.assigns.current_user.id}"
 
   defp drop_plan(socket, plan) do
@@ -304,15 +412,162 @@ defmodule QuizProjectWeb.PlansLive.Index do
              arquivados) o cabeçalho não encolhe e as abas ficam no mesmo lugar. --%>
         <div class="flex min-h-11 flex-wrap items-end justify-between gap-4">
           <h1 class="text-3xl font-bold tracking-tight">Cronômetros</h1>
-          <.link
-            :if={@tab not in ["clocks", "archived"]}
-            id="plan-new"
-            navigate={~p"/plans/new"}
-            class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"
-          >
-            <.icon name="hero-plus" class="size-4" /> Novo plano
-          </.link>
+          <div :if={@tab not in ["clocks", "archived"]} class="flex items-center gap-3">
+            <button
+              id="plan-import-open"
+              type="button"
+              phx-click="open_import"
+              class="inline-flex h-11 items-center gap-2 rounded-xl border border-base-300 px-5 text-sm font-semibold transition hover:bg-base-200"
+            >
+              <.icon name="hero-arrow-up-tray" class="size-4" /> Importar
+            </button>
+            <.link
+              id="plan-new"
+              navigate={~p"/plans/new"}
+              class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"
+            >
+              <.icon name="hero-plus" class="size-4" /> Novo plano
+            </.link>
+          </div>
         </div>
+
+        <.form
+          :if={@import_open? and @tab not in ["clocks", "archived"]}
+          for={%{}}
+          id="plan-import-form"
+          phx-change="validate_import"
+          phx-submit="import"
+          class="space-y-4 rounded-2xl border border-base-300 bg-base-100 p-4 shadow-sm"
+        >
+          <p class="text-sm opacity-80">
+            Envie um arquivo .json exportado de um plano (máx. 1 MB) ou cole o JSON. Ele entra
+            como um plano novo; a prévia mostra o que será criado.
+          </p>
+          <div class="grid items-start gap-5 lg:grid-cols-2">
+            <div class="min-w-0 space-y-3">
+              <%!-- O input fica dentro do label (invisível, mas focável por teclado): clicar em
+               qualquer ponto da zona abre o seletor, e soltar um arquivo nela também envia.
+               Com um arquivo escolhido, o label some (o input continua no form) e entra o chip. --%>
+              <label
+                id="plan-import-drop"
+                phx-drop-target={@uploads.plan_file.ref}
+                class={[
+                  "group flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-base-300 bg-base-200/40 px-4 py-7 text-center transition",
+                  "hover:border-primary/60 hover:bg-base-200 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30",
+                  "[&.phx-drop-target-active]:border-primary [&.phx-drop-target-active]:bg-primary/10",
+                  (@uploads.plan_file.entries != [] or @import_file != nil) && "hidden"
+                ]}
+              >
+                <span class="grid size-11 place-items-center rounded-full bg-base-100 shadow-sm ring-1 ring-base-300 transition group-hover:text-primary">
+                  <.icon name="hero-arrow-up-tray" class="size-5" />
+                </span>
+                <span class="text-sm font-semibold">
+                  Arraste o arquivo aqui ou
+                  <span class="text-primary underline-offset-2 group-hover:underline">escolha do computador</span>
+                </span>
+                <span class="text-xs opacity-60">Arquivo .json de um plano, até 1 MB</span>
+                <.live_file_input upload={@uploads.plan_file} class="sr-only" />
+              </label>
+
+              <div
+                :if={@import_file}
+                id="plan-import-file"
+                class="flex items-center gap-3 rounded-2xl border border-base-300 bg-base-200/40 px-4 py-3"
+              >
+                <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                  <.icon name="hero-document-text" class="size-5" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-semibold">{@import_file.name}</p>
+                  <p class="text-xs opacity-60">{file_size(@import_file.size)}</p>
+                </div>
+                <button
+                  id="plan-import-file-remove"
+                  type="button"
+                  phx-click="clear_import_file"
+                  aria-label="Remover arquivo"
+                  class="grid size-8 shrink-0 place-items-center rounded-full transition hover:bg-base-300"
+                >
+                  <.icon name="hero-x-mark" class="size-4" />
+                </button>
+              </div>
+
+              <div
+                :for={entry <- @uploads.plan_file.entries}
+                id={"plan-import-file-#{entry.ref}"}
+                class="flex items-center gap-3 rounded-2xl border border-base-300 bg-base-200/40 px-4 py-3"
+              >
+                <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                  <.icon name="hero-document-text" class="size-5" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-semibold">{entry.client_name}</p>
+                  <p class="text-xs opacity-60">{file_size(entry.client_size)}</p>
+                  <p
+                    :for={error <- upload_errors(@uploads.plan_file, entry)}
+                    class="text-xs text-error"
+                  >
+                    {upload_error_text(error)}
+                  </p>
+                </div>
+                <button
+                  id={"plan-import-entry-remove-#{entry.ref}"}
+                  type="button"
+                  phx-click="cancel_import_file"
+                  phx-value-ref={entry.ref}
+                  aria-label="Remover arquivo"
+                  class="grid size-8 shrink-0 place-items-center rounded-full transition hover:bg-base-300"
+                >
+                  <.icon name="hero-x-mark" class="size-4" />
+                </button>
+              </div>
+
+              <p :for={error <- upload_errors(@uploads.plan_file)} class="text-sm text-error">
+                {upload_error_text(error)}
+              </p>
+
+              <div class="flex items-center gap-3 text-xs font-semibold uppercase tracking-wide opacity-60">
+                <span class="h-px flex-1 bg-base-300"></span>
+                ou cole o JSON <span class="h-px flex-1 bg-base-300"></span>
+              </div>
+              <textarea
+                id="plan-import-json"
+                name="json"
+                rows="8"
+                spellcheck="false"
+                placeholder={~s({"format": "quiz_project.plan", "version": 1, ...})}
+                phx-debounce="300"
+                class="w-full rounded-2xl border border-base-300 bg-base-100 p-3 font-mono text-xs leading-5 transition placeholder:opacity-50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+              >{@import_text}</textarea>
+            </div>
+
+            <.import_preview preview={@import_preview} />
+          </div>
+          <ul
+            :if={@import_errors != [] and not match?({:error, _}, @import_preview)}
+            id="plan-import-errors"
+            class="list-inside list-disc text-sm text-error"
+          >
+            <li :for={error <- @import_errors}>{error}</li>
+          </ul>
+          <div class="flex gap-2">
+            <button
+              id="plan-import-submit"
+              type="submit"
+              class="h-9 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-content transition hover:opacity-90"
+            >
+              Importar plano
+            </button>
+            <button
+              id="plan-import-cancel"
+              type="button"
+              phx-click="close_import"
+              class="h-9 rounded-xl border border-base-300 px-4 text-sm font-semibold transition hover:bg-base-200"
+            >
+              Cancelar
+            </button>
+          </div>
+        </.form>
 
         <nav id="plans-tabs" class="flex flex-wrap gap-x-7 border-b border-base-300">
           <.tab id="tab-plans" current={@tab} key="plans" count={@counts["plans"]} label="Planos" />
@@ -369,6 +624,73 @@ defmodule QuizProjectWeb.PlansLive.Index do
     """
   end
 
+  attr :preview, :any, required: true
+
+  # Prévia do que a importação criaria: nada escolhido, problemas no documento
+  # ou o resumo do plano (miniatura, totais e o nome final, que ganha sufixo se
+  # já existir um plano igual).
+  defp import_preview(%{preview: {:ok, attrs}} = assigns) do
+    assigns =
+      assign(assigns,
+        attrs: attrs,
+        thumb: Preview.build(attrs.tree),
+        total: Duration.short(Tree.duration_ms(attrs.tree)),
+        timers: Tree.timer_count(attrs.tree),
+        steps: Tree.step_count(attrs.tree)
+      )
+
+    ~H"""
+    <section id="plan-import-preview" class="min-w-0 space-y-3">
+      <p class="text-xs font-bold uppercase tracking-[0.08em] opacity-70">Prévia</p>
+      <div aria-hidden="true" class="h-[184px] overflow-hidden rounded-2xl bg-base-200 p-3">
+        <.thumb preview={@thumb} />
+      </div>
+      <div class="space-y-0.5">
+        <div class="flex items-baseline justify-between gap-2.5">
+          <span id="plan-import-preview-name" class="truncate font-semibold">{@attrs.name}</span>
+          <span class="shrink-0 font-mono text-sm font-semibold tabular-nums">{@total}</span>
+        </div>
+        <p
+          :if={@attrs.name != @attrs.original_name}
+          id="plan-import-preview-renamed"
+          class="text-xs opacity-70"
+        >
+          Já existe um plano "{@attrs.original_name}"; este entra com o nome acima.
+        </p>
+        <p :if={@attrs.description} class="line-clamp-2 text-xs opacity-70">{@attrs.description}</p>
+        <p class="text-xs opacity-70">{@timers} cronômetros · {@steps} etapas</p>
+      </div>
+    </section>
+    """
+  end
+
+  defp import_preview(%{preview: {:error, errors}} = assigns) do
+    assigns = assign(assigns, :errors, errors)
+
+    ~H"""
+    <section
+      id="plan-import-preview"
+      class="min-w-0 space-y-2 rounded-2xl border border-error/40 bg-error/5 p-4"
+    >
+      <p class="text-sm font-semibold text-error">Não dá para importar assim</p>
+      <ul id="plan-import-errors" class="list-inside list-disc text-sm text-error">
+        <li :for={error <- @errors}>{error}</li>
+      </ul>
+    </section>
+    """
+  end
+
+  defp import_preview(assigns) do
+    ~H"""
+    <section
+      id="plan-import-preview"
+      class="grid min-h-[12rem] place-items-center rounded-2xl border border-dashed border-base-300 p-6 text-center text-sm opacity-60"
+    >
+      A prévia do plano aparece aqui quando você escolher um arquivo ou colar o JSON.
+    </section>
+    """
+  end
+
   attr :id, :string, required: true
   attr :current, :string, required: true
   attr :key, :string, required: true
@@ -400,6 +722,13 @@ defmodule QuizProjectWeb.PlansLive.Index do
   defp duration_text(_clock, draft) when is_binary(draft), do: draft
   defp duration_text(%{duration_ms: nil}, _draft), do: ""
   defp duration_text(%{duration_ms: ms}, _draft), do: Duration.clock(ms)
+
+  defp file_size(bytes) when bytes < 1024, do: "#{bytes} B"
+  defp file_size(bytes), do: "#{Float.round(bytes / 1024, 1)} KB"
+
+  defp upload_error_text(:too_large), do: "Arquivo grande demais (máx. 1 MB)."
+  defp upload_error_text(:not_accepted), do: "Só arquivos .json."
+  defp upload_error_text(_), do: "Não foi possível enviar o arquivo."
 
   defp empty_text("plans"),
     do: "Nenhum plano ainda. Crie o primeiro para montar uma sequência de cronômetros."

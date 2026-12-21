@@ -141,6 +141,25 @@ defmodule QuizProject.Plans.Tree do
 
   def duplicate(nodes, id), do: replace(nodes, id, fn node -> [node, reid(node)] end)
 
+  @doc """
+  Dá um id novo a todos os nós (blocos e filhos), descartando os que vieram de
+  fora. Nó que não é mapa passa intacto: a validação o recusa depois.
+  """
+  def regenerate_ids(nodes) when is_list(nodes) do
+    Enum.map(nodes, fn
+      %{"children" => children} = node when is_list(children) ->
+        node |> Map.put("id", new_id()) |> Map.put("children", regenerate_ids(children))
+
+      %{} = node ->
+        Map.put(node, "id", new_id())
+
+      other ->
+        other
+    end)
+  end
+
+  def regenerate_ids(other), do: other
+
   defp reid(%{"kind" => "block", "children" => children} = node) do
     %{node | "id" => new_id(), "children" => Enum.map(children, &reid/1)}
   end

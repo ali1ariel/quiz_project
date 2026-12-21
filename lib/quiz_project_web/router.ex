@@ -85,6 +85,10 @@ defmodule QuizProjectWeb.Router do
     get "/metrics", MetricsController, :index
 
     post "/products", ProductController, :create
+
+    get "/plans", PlanController, :index
+    post "/plans/import", PlanController, :import
+    get "/plans/:id/export", PlanController, :export
   end
 
   scope "/api", QuizProjectWeb do
@@ -110,6 +114,7 @@ defmodule QuizProjectWeb.Router do
     get "/contents/:id/book.css", BookStyleController, :show
     get "/contents/:id/images/*path", BookImageController, :show
     get "/wish-store/products/:product_id/images/:id", ProductImageController, :show
+    get "/plans/:id/export", PlanExportController, :show
 
     # Antigas telas do contador: seguem funcionando como atalho para a aba nova.
     get "/clocks", ClockRedirectController, :index

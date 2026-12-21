@@ -71,6 +71,23 @@ defmodule QuizProjectWeb.Api.Serializer do
     }
   end
 
+  def plan(plan) do
+    alias QuizProject.Plans.Tree
+
+    %{
+      id: plan.id,
+      name: plan.name,
+      description: plan.description,
+      template: plan.template,
+      archived: not is_nil(plan.archived_at),
+      timer_count: Tree.timer_count(plan.tree),
+      step_count: Tree.step_count(plan.tree),
+      duration_ms: Tree.duration_ms(plan.tree),
+      inserted_at: datetime(plan.inserted_at),
+      updated_at: datetime(plan.updated_at)
+    }
+  end
+
   def option_attrs(option) do
     %{id: option.id, position: option.position, text: option.text, correct: option.correct}
   end

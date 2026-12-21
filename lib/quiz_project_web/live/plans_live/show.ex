@@ -182,6 +182,14 @@ defmodule QuizProjectWeb.PlansLive.Show do
                 {short(@total_ms)}
               </p>
             </div>
+            <a
+              id="plan-export"
+              href={~p"/plans/#{@plan.id}/export"}
+              download
+              class="inline-flex h-11 items-center gap-2 rounded-xl border border-base-300 px-5 text-sm font-semibold transition hover:bg-base-200"
+            >
+              <.icon name="hero-arrow-down-tray" class="size-4" /> Exportar
+            </a>
             <.link
               :if={!@plan.template and !@archived?}
               id="plan-run"

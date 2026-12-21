@@ -135,8 +135,11 @@
           Importa bundles de materiais de Conteúdos (leitura/EPUB).
         </:field>
         <:field name="store:write" type="scope" presence="Escrita">
-          Cadastra produtos na Wish Store. Todos os tokens criados atualmente recebem todos os
-          escopos emitidos.
+          Cadastra produtos na Wish Store.
+        </:field>
+        <:field name="plans:write" type="scope" presence="Escrita">
+          Importa planos de cronômetros. Tokens emitidos antes deste escopo não o têm: gere um
+          novo token. Todos os tokens criados atualmente recebem todos os escopos emitidos.
         </:field>
       </.api_fields>
       <p class="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm leading-6">
@@ -492,6 +495,7 @@
         <input type="radio" name="ref-tabs" id="ref-tab-quizzes" class="hidden" checked />
         <input type="radio" name="ref-tabs" id="ref-tab-store" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-metrics" class="hidden" />
+        <input type="radio" name="ref-tabs" id="ref-tab-plans" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-study" class="hidden" />
 
         <div class="flex flex-wrap gap-2" role="tablist">
@@ -512,6 +516,12 @@
             class="cursor-pointer rounded-full border border-base-300 bg-base-100 px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:border-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:bg-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:text-primary-content"
           >
             Métricas
+          </label>
+          <label
+            for="ref-tab-plans"
+            class="cursor-pointer rounded-full border border-base-300 bg-base-100 px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary group-has-[#ref-tab-plans:checked]/ref-tabs:border-primary group-has-[#ref-tab-plans:checked]/ref-tabs:bg-primary group-has-[#ref-tab-plans:checked]/ref-tabs:text-primary-content"
+          >
+            Cronômetros
           </label>
           <label
             for="ref-tab-study"
@@ -1460,6 +1470,149 @@
           >
             <:field name="get_metrics" type="GET /metrics" presence="token válido">
               Métricas agregadas de Prioridades, Kanban e Wish Store.
+            </:field>
+          </.api_fields>
+        </div>
+
+        <div
+          id="ref-panel-plans"
+          data-ref-panel="ref-tab-plans"
+          class="hidden space-y-6 group-has-[#ref-tab-plans:checked]/ref-tabs:block"
+        >
+          <div class="space-y-4">
+            <h3 class="text-xl font-bold">Documento de plano</h3>
+            <p class="text-sm leading-6 opacity-75">
+              É o mesmo JSON do botão <strong>Exportar</strong>
+              (tela do plano) e do botão <strong>Importar</strong>
+              (tela Cronômetros). Os ids dos nós não são exportados e são
+              ignorados na importação: cada importação gera ids novos.
+            </p>
+            <.api_fields title="PlanDocument">
+              <:field name="format" type="string" presence="Obrigatório">
+                Sempre <code>"quiz_project.plan"</code>. Outro valor é recusado.
+              </:field>
+              <:field name="version" type="integer" presence="Obrigatório">
+                Versão do formato; hoje <code>1</code>. Versão maior é recusada.
+              </:field>
+              <:field name="name" type="string" presence="Obrigatório">
+                Nome do plano (até 80 caracteres). Se a conta já tem um plano com esse nome, o
+                importado vira <code>"nome - Copia 1"</code> (ou o menor número livre).
+              </:field>
+              <:field name="description" type="string" presence="Opcional">
+                Descrição (até 300 caracteres).
+              </:field>
+              <:field name="sounds" type="object" presence="Opcional">
+                Som do fim do plano, na chave <code>plan</code> (id do som). Vazio usa o padrão.
+              </:field>
+              <:field name="tree" type="array" presence="Obrigatório">
+                Lista de nós. Cronômetro: <code>kind: "timer"</code>, <code>name</code>, <code>color</code>,
+                <code>duration_ms</code>
+                (1 s a 24 h), e opcionais <code>description</code>, <code>sound</code>
+                e <code>mute_countdown</code>.
+                Bloco: <code>kind: "block"</code>, <code>name</code>, <code>color</code>,
+                <code>repeat</code>
+                (1 a 99), <code>children</code>
+                (não vazio) e opcionais <code>description</code>
+                e <code>sound</code>. Máximo de 5 níveis de blocos, 500
+                etapas e 24 horas no total; ao menos um cronômetro.
+              </:field>
+            </.api_fields>
+            <.api_fields title="Plan (resumo retornado)">
+              <:field name="id" type="UUID" presence="Sempre">Identificador do plano.</:field>
+              <:field name="name" type="string" presence="Sempre">Nome do plano.</:field>
+              <:field name="description" type="string" presence="Opcional">Descrição.</:field>
+              <:field name="template" type="boolean" presence="Sempre">
+                Se é um template. Planos importados nunca são templates.
+              </:field>
+              <:field name="archived" type="boolean" presence="Sempre">Se está arquivado.</:field>
+              <:field name="timer_count" type="integer" presence="Sempre">
+                Quantidade de cronômetros.
+              </:field>
+              <:field name="step_count" type="integer" presence="Sempre">
+                Etapas na execução (cada repetição conta).
+              </:field>
+              <:field name="duration_ms" type="integer" presence="Sempre">
+                Duração total em milissegundos.
+              </:field>
+              <:field name="inserted_at" type="datetime" presence="Sempre">
+                Data de criação.
+              </:field>
+              <:field name="updated_at" type="datetime" presence="Sempre">
+                Última alteração.
+              </:field>
+            </.api_fields>
+          </div>
+
+          <div class="space-y-3">
+            <h3 class="text-lg font-bold">Planos</h3>
+
+            <.api_endpoint
+              id="endpoint-list-plans"
+              method="GET"
+              path="/api/v1/plans"
+              scope="token válido"
+              response="200 · Plan[]"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Planos da conta autenticada, sem os arquivados, os mais recentes primeiro. Serve
+                para descobrir o <code>id</code> a exportar.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-export-plan"
+              method="GET"
+              path="/api/v1/plans/ID/export"
+              scope="token válido"
+              response="200 · PlanDocument"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Devolve o documento de exportação do plano em <code>data</code>. Funciona também
+                para templates e planos arquivados. Plano inexistente ou de outra conta responde <code>404</code>.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-import-plan"
+              method="POST"
+              path="/api/v1/plans/import"
+              scope="plans:write"
+              response="201 · Plan"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                O body é o próprio <code>PlanDocument</code>. Cria um plano comum na conta
+                autenticada (nunca um template). Documento inválido responde <code>422</code> com
+                a lista de problemas em <code>error.details</code>.
+              </p>
+              <pre class="overflow-x-auto rounded-xl bg-neutral p-4 text-sm leading-6 text-neutral-content"><code phx-no-curly-interpolation>{
+  "format": "quiz_project.plan",
+  "version": 1,
+  "name": "Foco 25/5",
+  "tree": [
+    {"kind": "block", "name": "Ciclo", "color": "slate", "repeat": 4, "children": [
+      {"kind": "timer", "name": "Foco", "color": "blue", "duration_ms": 1500000},
+      {"kind": "timer", "name": "Pausa", "color": "green", "duration_ms": 300000}
+    ]}
+  ]
+}</code></pre>
+            </.api_endpoint>
+          </div>
+
+          <.api_fields
+            id="plans-mcp-tools"
+            title="Ferramentas MCP equivalentes"
+            name_label="Ferramenta"
+            type_label="Endpoint REST"
+            presence_label="Escopo"
+          >
+            <:field name="list_plans" type="GET /plans" presence="token válido">
+              Lista os planos da conta, com o id para exportar.
+            </:field>
+            <:field name="export_plan" type="GET /plans/ID/export" presence="token válido">
+              Exporta um plano (argumento <code>plan_id</code>); devolve o PlanDocument.
+            </:field>
+            <:field name="import_plan" type="POST /plans/import" presence="plans:write">
+              Importa um plano (argumento <code>data</code> com o PlanDocument).
             </:field>
           </.api_fields>
         </div>
