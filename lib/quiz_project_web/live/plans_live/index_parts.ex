@@ -9,6 +9,7 @@ defmodule QuizProjectWeb.PlansLive.IndexParts do
 
   attr :id, :string, required: true
   attr :item, :map, required: true
+  attr :archived?, :boolean, default: false
 
   def card(assigns) do
     plan = assigns.item
@@ -21,43 +22,41 @@ defmodule QuizProjectWeb.PlansLive.IndexParts do
       )
 
     ~H"""
-    <div id={@id} class="group relative h-[292px] focus-within:z-20 hover:z-20">
-      <.link
-        id={"#{@id}-link"}
-        navigate={~p"/plans/#{@item.id}"}
-        class="flex h-full flex-col overflow-hidden rounded-2xl border border-base-300 bg-base-100 shadow-sm transition group-hover:-translate-y-0.5 group-hover:shadow-md"
-      >
-        <div aria-hidden="true" class="relative h-[184px] shrink-0 overflow-hidden bg-base-200 p-3">
-          <div class="flex h-full flex-col gap-1.5 overflow-hidden rounded-lg border border-base-300 bg-base-100 p-2">
-            <div class="mr-[30px] flex h-3 shrink-0 gap-px">
-              <div
-                :for={seg <- @preview.segments}
-                class="min-w-px rounded-[2px]"
-                style={"flex: #{seg.duration_ms} 1 0; background: #{Palette.hex(seg.color)}"}
-              >
+    <div id={@id} class="flex flex-col gap-3">
+      <div class="group relative h-[292px]">
+        <.link
+          id={"#{@id}-link"}
+          navigate={~p"/plans/#{@item.id}"}
+          class="flex h-full flex-col overflow-hidden rounded-2xl border border-base-300 bg-base-100 shadow-sm transition group-hover:-translate-y-0.5 group-hover:shadow-md"
+        >
+          <div aria-hidden="true" class="relative h-[184px] shrink-0 overflow-hidden bg-base-200 p-3">
+            <div class="flex h-full flex-col gap-1.5 overflow-hidden rounded-lg border border-base-300 bg-base-100 p-2">
+              <div class="flex h-3 shrink-0 gap-px">
+                <div
+                  :for={seg <- @preview.segments}
+                  class="min-w-px rounded-[2px]"
+                  style={"flex: #{seg.duration_ms} 1 0; background: #{Palette.hex(seg.color)}"}
+                >
+                </div>
               </div>
+              <.preview_row :for={row <- @preview.rows} row={row} />
             </div>
-            <.preview_row :for={row <- @preview.rows} row={row} />
+            <div
+              class="pointer-events-none absolute inset-x-3 bottom-3 h-9 rounded-b-lg"
+              style="background: linear-gradient(to bottom, transparent, var(--color-base-100))"
+            >
+            </div>
+            <span
+              :if={@item.template}
+              class="absolute bottom-5 left-5 rounded-full border border-base-300 bg-base-200 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide"
+            >
+              Template
+            </span>
           </div>
-          <div
-            class="pointer-events-none absolute inset-x-3 bottom-3 h-9 rounded-b-lg"
-            style="background: linear-gradient(to bottom, transparent, var(--color-base-100))"
-          >
-          </div>
-          <span
-            :if={@item.template}
-            class="absolute bottom-5 left-5 rounded-full border border-base-300 bg-base-200 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide"
-          >
-            Template
-          </span>
-        </div>
-        <.card_text name={@item.name} total={@total} description={@item.description} meta={@meta} />
-      </.link>
-      <.card_menu id={@id}>
-        <.menu_link href={~p"/plans/#{@item.id}"} label="Abrir" />
-        <.menu_link :if={!@item.template} href={~p"/plans/#{@item.id}/run"} label="Executar" />
-        <.menu_link :if={!@item.template} href={~p"/plans/#{@item.id}/edit"} label="Editar" />
-      </.card_menu>
+          <.card_text name={@item.name} total={@total} description={@item.description} meta={@meta} />
+        </.link>
+      </div>
+      <.card_actions id={@id} item={@item} archived?={@archived?} />
     </div>
     """
   end
@@ -83,48 +82,110 @@ defmodule QuizProjectWeb.PlansLive.IndexParts do
   end
 
   attr :id, :string, required: true
-  slot :inner_block, required: true
+  attr :item, :map, required: true
+  attr :archived?, :boolean, default: false
 
-  defp card_menu(assigns) do
+  # Arquivado: só abrir e desarquivar.
+  defp card_actions(%{archived?: true} = assigns) do
     ~H"""
-    <div class="absolute right-1 top-1">
+    <div id={"#{@id}-actions"} class="flex items-center justify-center gap-3">
+      <.circle_link
+        id={"#{@id}-open"}
+        href={~p"/plans/#{@item.id}"}
+        label="Abrir"
+        icon="hero-eye"
+      />
       <button
-        id={"#{@id}-menu-button"}
+        id={"#{@id}-unarchive"}
         type="button"
-        phx-click={JS.toggle(to: "##{@id}-menu")}
-        aria-label="Opções"
-        aria-haspopup="menu"
-        class="grid size-11 place-items-center"
+        phx-click="unarchive"
+        phx-value-id={@item.id}
+        aria-label={"Desarquivar #{@item.name}"}
+        title="Desarquivar"
+        class={circle_class(false)}
       >
-        <span class="grid size-6 place-items-center rounded-full border border-base-300 bg-base-100 transition hover:bg-base-200">
-          <.icon name="hero-ellipsis-vertical-solid" class="size-4" />
-        </span>
+        <.icon name="hero-arrow-uturn-left" class="size-5" />
       </button>
-      <div
-        id={"#{@id}-menu"}
-        role="menu"
-        phx-click-away={JS.hide(to: "##{@id}-menu")}
-        class="absolute right-1 top-full z-30 hidden w-40 rounded-xl border border-base-300 bg-base-100 p-1.5 shadow-lg"
-      >
-        {render_slot(@inner_block)}
-      </div>
     </div>
     """
   end
 
+  # Cinco círculos sob o card: abrir, editar, executar (verde, no meio),
+  # histórico e arquivar. Template só abre e arquiva (não edita nem executa).
+  defp card_actions(assigns) do
+    ~H"""
+    <div id={"#{@id}-actions"} class="flex items-center justify-center gap-3">
+      <.circle_link
+        id={"#{@id}-open"}
+        href={~p"/plans/#{@item.id}"}
+        label="Abrir"
+        icon="hero-eye"
+      />
+      <.circle_link
+        :if={!@item.template}
+        id={"#{@id}-edit"}
+        href={~p"/plans/#{@item.id}/edit"}
+        label="Editar"
+        icon="hero-pencil"
+      />
+      <.circle_link
+        :if={!@item.template}
+        id={"#{@id}-run"}
+        href={~p"/plans/#{@item.id}/run"}
+        label="Executar"
+        icon="hero-play-solid"
+        run?
+      />
+      <.circle_link
+        :if={!@item.template}
+        id={"#{@id}-history"}
+        href={~p"/plans/#{@item.id}/history"}
+        label="Histórico de execução"
+        icon="hero-clock"
+      />
+      <button
+        id={"#{@id}-archive"}
+        type="button"
+        phx-click="archive"
+        phx-value-id={@item.id}
+        data-confirm={"Arquivar \"#{@item.name}\"? Ele some desta tela e pode ser desarquivado."}
+        aria-label={"Arquivar #{@item.name}"}
+        title="Arquivar"
+        class={circle_class(false)}
+      >
+        <.icon name="hero-trash" class="size-5" />
+      </button>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
   attr :href, :string, required: true
   attr :label, :string, required: true
+  attr :icon, :string, required: true
+  attr :run?, :boolean, default: false
 
-  defp menu_link(assigns) do
+  defp circle_link(assigns) do
     ~H"""
     <.link
+      id={@id}
       navigate={@href}
-      role="menuitem"
-      class="block rounded-lg px-2.5 py-2 text-sm transition hover:bg-base-200"
+      aria-label={@label}
+      title={@label}
+      class={circle_class(@run?)}
     >
-      {@label}
+      <.icon name={@icon} class="size-5" />
     </.link>
     """
+  end
+
+  # 44 px: alvo de toque confortável no celular.
+  defp circle_class(true) do
+    "grid size-11 place-items-center rounded-full bg-green-600 text-white shadow-sm transition hover:bg-green-700"
+  end
+
+  defp circle_class(false) do
+    "grid size-11 place-items-center rounded-full border border-base-300 bg-base-100 transition hover:border-primary hover:text-primary"
   end
 
   attr :row, :map, required: true

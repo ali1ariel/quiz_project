@@ -135,6 +135,64 @@ defmodule QuizProjectWeb.PlansClockLiveTest do
     refute has_element?(view, "#clock-focus")
   end
 
+  describe "histórico" do
+    test "o botão fica na configuração e no resumo, e o modal abre vazio e fecha", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=clocks")
+
+      assert has_element?(view, "#clock-config #clock-history-open")
+      refute has_element?(view, "#clock-history")
+
+      view |> element("#clock-history-open") |> render_click()
+      assert has_element?(view, "#clock-history")
+      assert has_element?(view, "#clock-history-empty")
+
+      view |> element("#clock-history-close") |> render_click()
+      refute has_element?(view, "#clock-history")
+
+      view |> element("#clock-start") |> render_click()
+      assert has_element?(view, "#clock-summary #clock-history-open")
+    end
+
+    test "execução iniciada aparece como ainda não concluída; ao parar vira parada", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=clocks")
+      view |> element("#clock-start") |> render_click()
+      view |> element("#clock-history-open") |> render_click()
+
+      assert has_element?(view, "#clock-history-list li", "Ainda não concluído")
+
+      view |> element("#clock-history-close") |> render_click()
+      view |> element("#clock-reset") |> render_click()
+      view |> element("#clock-history-open") |> render_click()
+
+      assert has_element?(view, "#clock-history-list li", "Parado em")
+      refute has_element?(view, "#clock-history-list li", "Ainda não concluído")
+    end
+
+    test "countdown vencido aparece como concluído", %{conn: conn, user: user} do
+      {:ok, clock} = Clocks.current(owner(user))
+      {:ok, _} = Clocks.configure(clock.id, %{name: "Foco", duration_ms: 1_000})
+      {:ok, _} = Clocks.play(clock.id, now: DateTime.add(DateTime.utc_now(), -5, :second))
+
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=clocks")
+      view |> element("#clock-history-open") |> render_click()
+
+      assert has_element?(view, "#clock-history-list li", "Foco")
+      assert has_element?(view, "#clock-history-list li", "Concluído · 00:01")
+    end
+
+    test "só mostra as execuções do próprio usuário", %{conn: conn} do
+      {:ok, other} = Clocks.current("user:outra-pessoa")
+      {:ok, _} = Clocks.play(other.id)
+
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=clocks")
+      view |> element("#clock-history-open") |> render_click()
+
+      refute has_element?(view, "#clock-history-list li:not(#clock-history-empty)")
+    end
+  end
+
   test "as rotas antigas redirecionam para a aba", %{conn: conn} do
     assert redirected_to(get(conn, "/clocks")) == "/plans?tab=clocks"
     assert redirected_to(get(conn, "/clocks/#{Ecto.UUID.generate()}")) == "/plans?tab=clocks"

@@ -178,6 +178,8 @@ defmodule QuizProjectWeb.Router do
       live "/plans/:id", PlansLive.Show
       live "/plans/:id/edit", PlansLive.Form
       live "/plans/:id/run", PlansLive.Run
+      live "/plans/:id/history", PlansLive.ExecutionIndex
+      live "/plans/:id/history/:session_id", PlansLive.ExecutionShow
     end
   end
 

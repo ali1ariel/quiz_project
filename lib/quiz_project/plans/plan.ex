@@ -25,6 +25,16 @@ defmodule QuizProject.Plans.Plan do
       accept [:name, :description]
     end
 
+    # Arquivar tira o plano das listas sem apagar nada (execuções e histórico
+    # ficam); desarquivar traz de volta.
+    update :archive do
+      change set_attribute(:archived_at, &DateTime.utc_now/0)
+    end
+
+    update :unarchive do
+      change set_attribute(:archived_at, nil)
+    end
+
     # `template` não entra aqui: a marca só se define na criação e nunca muda.
     update :update do
       accept [:name, :description, :tree, :sounds]
@@ -65,6 +75,8 @@ defmodule QuizProject.Plans.Plan do
       allow_nil? false
       default false
     end
+
+    attribute :archived_at, :utc_datetime_usec
 
     timestamps()
   end

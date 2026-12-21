@@ -9,6 +9,9 @@ defmodule QuizProject.Plans.Run do
   """
 
   alias QuizProject.Clocks
+  alias QuizProject.Plans
+  alias QuizProject.Plans.Flatten
+  alias QuizProject.Plans.Progress
 
   def owner_key(plan), do: "plan_run:#{plan.id}"
 
@@ -28,5 +31,35 @@ defmodule QuizProject.Plans.Run do
            Clocks.create_clock(owner_key(plan), %{mode: :countdown, duration_ms: total_ms}) do
       Clocks.snapshot(clock.id)
     end
+  end
+
+  @doc """
+  O que o histórico (`QuizProject.Clocks.History`) guarda de uma execução de
+  plano ao iniciar: o plano, o nome e as etapas como estão agora. Vazio para
+  qualquer contador que não seja de uma execução de plano.
+  """
+  def session_meta(%{owner_key: "plan_run:" <> plan_id}) do
+    case Plans.get_plan(plan_id) do
+      {:ok, plan} ->
+        %{plan_id: plan.id, name: plan.name, steps: snapshot(Flatten.run(plan.tree).steps)}
+
+      {:error, _} ->
+        %{}
+    end
+  end
+
+  def session_meta(_clock), do: %{}
+
+  defp snapshot(steps) do
+    Enum.map(steps, fn step ->
+      %{
+        index: step.index,
+        name: step.name,
+        path: Progress.path_label(step),
+        color: step.color,
+        duration_ms: step.duration_ms,
+        starts_at_ms: step.starts_at_ms
+      }
+    end)
   end
 end

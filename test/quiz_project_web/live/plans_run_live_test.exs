@@ -117,6 +117,9 @@ defmodule QuizProjectWeb.PlansRunLiveTest do
     assert has_element?(view, "#run-done")
     refute has_element?(view, "#run-live")
 
+    # A execução que acabou de fechar fica a um toque, com o resumo.
+    assert has_element?(view, "#run-view-execution[href^='/plans/#{plan.id}/history/']")
+
     view |> element("#run-again") |> render_click()
     assert has_element?(view, "#run-ready")
   end

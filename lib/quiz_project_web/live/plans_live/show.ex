@@ -20,6 +20,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
        |> assign(
          page_title: plan.name,
          plan: plan,
+         archived?: Plans.archived?(plan),
          nodes: plan.tree,
          editing_details?: false,
          selected_id: nil,
@@ -43,8 +44,12 @@ defmodule QuizProjectWeb.PlansLive.Show do
   end
 
   # Nome e descrição são a única coisa que um template aceita mudar.
-  def handle_event("edit_details", _params, %{assigns: %{plan: %{template: true}}} = socket),
-    do: {:noreply, assign(socket, editing_details?: true)}
+  def handle_event(
+        "edit_details",
+        _params,
+        %{assigns: %{plan: %{template: true, archived_at: nil}}} = socket
+      ),
+      do: {:noreply, assign(socket, editing_details?: true)}
 
   def handle_event("cancel_details", _params, socket),
     do: {:noreply, assign(socket, editing_details?: false)}
@@ -52,7 +57,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
   def handle_event(
         "save_details",
         %{"plan" => params},
-        %{assigns: %{plan: %{template: true}}} = socket
+        %{assigns: %{plan: %{template: true, archived_at: nil}}} = socket
       ) do
     case Plans.update_details(socket.assigns.plan, params) do
       {:ok, plan} ->
@@ -116,7 +121,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
               {@plan.description}
             </p>
             <button
-              :if={@plan.template and !@editing_details?}
+              :if={@plan.template and !@archived? and !@editing_details?}
               id="plan-details-edit"
               type="button"
               phx-click="edit_details"
@@ -125,7 +130,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
               Editar nome e descrição
             </button>
             <.form
-              :if={@plan.template and @editing_details?}
+              :if={@plan.template and !@archived? and @editing_details?}
               for={%{}}
               as={:plan}
               id="plan-details-form"
@@ -178,7 +183,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
               </p>
             </div>
             <.link
-              :if={!@plan.template}
+              :if={!@plan.template and !@archived?}
               id="plan-run"
               navigate={~p"/plans/#{@plan.id}/run"}
               class="inline-flex h-11 items-center gap-2 rounded-xl border border-primary px-5 text-sm font-semibold text-primary transition hover:bg-primary/10"
@@ -186,7 +191,7 @@ defmodule QuizProjectWeb.PlansLive.Show do
               <.icon name="hero-play-solid" class="size-4" /> Executar
             </.link>
             <.link
-              :if={!@plan.template}
+              :if={!@plan.template and !@archived?}
               id="plan-edit"
               navigate={~p"/plans/#{@plan.id}/edit"}
               class="inline-flex h-11 items-center rounded-xl bg-primary px-6 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"
@@ -195,6 +200,14 @@ defmodule QuizProjectWeb.PlansLive.Show do
             </.link>
           </div>
         </div>
+
+        <p
+          :if={@archived?}
+          id="plan-archived-note"
+          class="rounded-xl border border-dashed border-base-300 px-4 py-3 text-sm opacity-80"
+        >
+          Plano arquivado: só leitura. Desarquive para editar, executar ou ver o histórico.
+        </p>
 
         <p id="plan-stats" class="flex flex-wrap gap-x-5 text-sm opacity-80">
           <span><b>{@timer_count}</b> cronômetros</span>

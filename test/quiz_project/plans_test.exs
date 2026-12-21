@@ -8,6 +8,34 @@ defmodule QuizProject.PlansTest do
 
   @owner "user:plans-owner"
 
+  describe "arquivar" do
+    test "tira o plano das listas sem apagar nada e dá para desarquivar" do
+      {:ok, plan} = Plans.create_plan(@owner, %{name: "Arquivável", tree: hiit_tree()})
+      {:ok, keep} = Plans.create_plan(@owner, %{name: "Fica", tree: hiit_tree()})
+      Plans.Notifier.subscribe(@owner)
+      id = plan.id
+
+      assert {:ok, %{archived_at: %DateTime{}}} = Plans.archive_plan(plan)
+      assert_receive {:plan_archived, %{id: ^id}}
+
+      assert Enum.map(Plans.list_plans(@owner), & &1.id) == [keep.id]
+      # O plano continua legível pelo id (o histórico das execuções aponta para ele).
+      assert {:ok, %{name: "Arquivável"}} = Plans.get_plan(id)
+
+      assert {:ok, %{archived_at: nil}} = Plans.unarchive_plan(plan)
+      assert_receive {:plan_saved, %{id: ^id}}
+      assert id in Enum.map(Plans.list_plans(@owner), & &1.id)
+    end
+
+    test "o nome de um plano arquivado fica livre para cópias" do
+      {:ok, plan} = Plans.create_plan(@owner, %{name: "Treino", tree: hiit_tree()})
+      assert Plans.copy_name(@owner, "Treino") == "Treino - Copia 1"
+
+      {:ok, _} = Plans.archive_plan(plan)
+      assert Plans.copy_name(@owner, "Treino") == "Treino"
+    end
+  end
+
   test "cria e lê o plano com a árvore intacta" do
     assert {:ok, plan} =
              Plans.create_plan(@owner, %{

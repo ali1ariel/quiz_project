@@ -36,12 +36,38 @@ defmodule QuizProjectWeb.PlansLiveTest do
       assert has_element?(view, "#items-#{plan.id}-link[href='/plans/#{plan.id}']")
     end
 
-    test "menu do plano leva a abrir, executar e editar", %{conn: conn, user: user} do
+    test "círculos sob o card: abrir, editar, executar no meio, histórico e arquivar", %{
+      conn: conn,
+      user: user
+    } do
       plan = plan_for(user)
       {:ok, view, _html} = live(conn, ~p"/plans")
 
-      assert has_element?(view, "#items-#{plan.id}-menu a[href='/plans/#{plan.id}/run']")
-      assert has_element?(view, "#items-#{plan.id}-menu a[href='/plans/#{plan.id}/edit']")
+      actions = "#items-#{plan.id}-actions"
+      id = plan.id
+
+      assert has_element?(
+               view,
+               "#{actions} > a:nth-child(1)#items-#{id}-open[href='/plans/#{id}']"
+             )
+
+      assert has_element?(
+               view,
+               "#{actions} > a:nth-child(2)#items-#{id}-edit[href='/plans/#{id}/edit']"
+             )
+
+      assert has_element?(
+               view,
+               "#{actions} > a:nth-child(3)#items-#{id}-run[href='/plans/#{id}/run']"
+             )
+
+      assert has_element?(
+               view,
+               "#{actions} > a:nth-child(4)#items-#{id}-history[href='/plans/#{id}/history']"
+             )
+
+      assert has_element?(view, "#{actions} > button:nth-child(5)#items-#{id}-archive")
+      refute has_element?(view, "#items-#{id}-menu")
     end
 
     test "template aparece só na aba Templates, sem executar nem editar", %{
@@ -62,8 +88,162 @@ defmodule QuizProjectWeb.PlansLiveTest do
       assert_patch(view, ~p"/plans?tab=templates")
       assert has_element?(view, "#items-#{template.id}", "Template")
       refute has_element?(view, "#items-#{plan.id}")
-      refute has_element?(view, "#items-#{template.id}-menu a[href$='/run']")
-      refute has_element?(view, "#items-#{template.id}-menu a[href$='/edit']")
+      assert has_element?(view, "#items-#{template.id}-open")
+      assert has_element?(view, "#items-#{template.id}-archive")
+      refute has_element?(view, "#items-#{template.id}-run")
+      refute has_element?(view, "#items-#{template.id}-history")
+      refute has_element?(view, "#items-#{template.id}-edit")
+    end
+
+    test "arquivar pede confirmação com o nome, tira o card e a contagem, e não apaga o plano", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      keep = plan_for(user, %{name: "Outro plano"})
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      assert has_element?(view, "#items-#{plan.id}-archive[data-confirm*='HIIT curto']")
+      assert has_element?(view, "#tab-plans", "2")
+
+      view |> element("#items-#{plan.id}-archive") |> render_click()
+
+      refute has_element?(view, "#items-#{plan.id}")
+      assert has_element?(view, "#items-#{keep.id}")
+      assert has_element?(view, "#tab-plans", "1")
+      assert render(view) =~ "foi arquivado"
+
+      assert {:ok, %{archived_at: %DateTime{}}} = Plans.get_plan(plan.id)
+      assert Enum.map(Plans.list_plans("user:#{user.id}"), & &1.id) == [keep.id]
+    end
+
+    test "arquivar um template tira o card da aba e a contagem", %{conn: conn, user: user} do
+      template = plan_for(user, %{name: "Modelo", template: true})
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=templates")
+
+      assert has_element?(view, "#items-#{template.id}")
+      view |> element("#items-#{template.id}-archive") |> render_click()
+
+      refute has_element?(view, "#items-#{template.id}")
+      assert has_element?(view, "#tab-templates", "0")
+    end
+
+    test "plano arquivado em outro aparelho some desta tela", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans")
+      assert has_element?(view, "#items-#{plan.id}")
+
+      {:ok, _} = Plans.archive_plan(plan)
+
+      refute has_element?(view, "#items-#{plan.id}")
+      assert has_element?(view, "#tab-plans", "0")
+    end
+
+    test "desarquivar traz o plano de volta, também ao vivo", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, archived} = Plans.archive_plan(plan)
+      {:ok, view, _html} = live(conn, ~p"/plans")
+      refute has_element?(view, "#items-#{plan.id}")
+
+      {:ok, _} = Plans.unarchive_plan(archived)
+
+      assert has_element?(view, "#items-#{plan.id}")
+      assert has_element?(view, "#tab-plans", "1")
+    end
+
+    test "não arquiva plano de outra pessoa", %{conn: conn} do
+      {:ok, theirs} = Plans.create_plan("user:alheio", %{name: "Alheio", tree: hiit_tree()})
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      render_hook(view, "archive", %{"id" => theirs.id})
+
+      assert render(view) =~ "Não foi possível arquivar"
+      assert {:ok, %{archived_at: nil}} = Plans.get_plan(theirs.id)
+    end
+
+    test "Arquivados é a quarta aba, encostada à direita da barra", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/plans")
+
+      assert has_element?(view, "#plans-tabs > a:nth-child(4)#tab-archived.ml-auto")
+      assert has_element?(view, "#tab-archived[href='/plans?tab=archived']")
+      assert has_element?(view, "#tab-plans[aria-current=page]")
+      refute has_element?(view, "#tab-archived[aria-current=page]")
+
+      view |> element("#tab-archived") |> render_click()
+      assert_patch(view, ~p"/plans?tab=archived")
+      assert has_element?(view, "#tab-archived[aria-current=page]")
+
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=clocks")
+      assert has_element?(view, "#tab-archived")
+    end
+
+    test "tela de arquivados: só abrir e desarquivar, sem novo plano", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      template = plan_for(user, %{name: "Modelo", template: true})
+      visible = plan_for(user, %{name: "Visível"})
+      {:ok, _} = Plans.archive_plan(plan)
+      {:ok, _} = Plans.archive_plan(template)
+
+      {:ok, view, _html} = live(conn, ~p"/plans")
+      view |> element("#tab-archived") |> render_click()
+      assert_patch(view, ~p"/plans?tab=archived")
+
+      assert has_element?(view, "#archived-note")
+      assert has_element?(view, "#items-#{plan.id}-open")
+      assert has_element?(view, "#items-#{plan.id}-unarchive")
+      assert has_element?(view, "#items-#{template.id}-unarchive")
+      refute has_element?(view, "#items-#{plan.id}-archive")
+      refute has_element?(view, "#items-#{plan.id}-run")
+      refute has_element?(view, "#items-#{visible.id}")
+      refute has_element?(view, "#plan-new")
+
+      view |> element("#tab-plans") |> render_click()
+      assert_patch(view, ~p"/plans")
+      assert has_element?(view, "#items-#{visible.id}")
+      refute has_element?(view, "#items-#{plan.id}")
+    end
+
+    test "desarquivar tira da tela de arquivados e devolve o plano à lista", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, _} = Plans.archive_plan(plan)
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=archived")
+
+      view |> element("#items-#{plan.id}-unarchive") |> render_click()
+
+      refute has_element?(view, "#items-#{plan.id}")
+      assert has_element?(view, "#items-empty")
+      assert render(view) =~ "voltou para a lista"
+      assert [%{id: id}] = Plans.list_plans("user:#{user.id}")
+      assert id == plan.id
+    end
+
+    test "tela de arquivados acompanha os outros aparelhos", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=archived")
+      assert has_element?(view, "#items-empty")
+
+      {:ok, archived} = Plans.archive_plan(plan)
+      assert has_element?(view, "#items-#{plan.id}-unarchive")
+
+      {:ok, _} = Plans.unarchive_plan(archived)
+      refute has_element?(view, "#items-#{plan.id}")
+    end
+
+    test "não desarquiva plano de outra pessoa", %{conn: conn} do
+      {:ok, theirs} = Plans.create_plan("user:alheio", %{name: "Alheio", tree: hiit_tree()})
+      {:ok, theirs} = Plans.archive_plan(theirs)
+      {:ok, view, _html} = live(conn, ~p"/plans?tab=archived")
+
+      render_hook(view, "unarchive", %{"id" => theirs.id})
+
+      assert render(view) =~ "Não foi possível desarquivar"
+      assert {:ok, %{archived_at: %DateTime{}}} = Plans.get_plan(theirs.id)
     end
 
     test "plano criado em outro aparelho aparece na lista e nas contagens", %{

@@ -15,12 +15,16 @@ defmodule QuizProject.Clocks do
 
   alias QuizProject.Clocks.Clock
   alias QuizProject.Clocks.Engine
+  alias QuizProject.Clocks.History
   alias QuizProject.Clocks.Notifier
+  alias QuizProject.Clocks.Session
   alias QuizProject.Plans.Sounds
   alias QuizProject.Repo
 
   resources do
     resource Clock
+    resource Session
+    resource QuizProject.Clocks.Event
   end
 
   @doc "Cria um contador em `idle` para a chave opaca `owner_key`."
@@ -187,6 +191,9 @@ defmodule QuizProject.Clocks do
 
   defp validate_mute(changes), do: {:ok, changes}
 
+  @doc "Histórico de execuções do dono (`QuizProject.Clocks.Session`), mais recentes primeiro."
+  defdelegate list_sessions(owner_key), to: History
+
   defdelegate subscribe(clock_id), to: Notifier
   defdelegate topic(clock_id), to: Notifier
 
@@ -198,7 +205,7 @@ defmodule QuizProject.Clocks do
         {:ok, clock} ->
           case fun.(clock, now) do
             {:ok, attrs} ->
-              case persist(clock, attrs) do
+              case persist(clock, attrs, now) do
                 {:ok, updated, notifications} -> {updated, notifications}
                 {:error, error} -> Repo.rollback(error)
               end
@@ -226,7 +233,12 @@ defmodule QuizProject.Clocks do
   defp lazy_finish!(clock, now) do
     case Engine.maybe_finish(clock, now) do
       {:finished, attrs} ->
-        {:ok, updated, notifications} = persist(clock, attrs)
+        {:ok, {updated, notifications}} =
+          Repo.transaction(fn ->
+            {:ok, updated, notifications} = persist(clock, attrs, now)
+            {updated, notifications}
+          end)
+
         Ash.Notifier.notify(notifications)
         Notifier.broadcast_updated(Engine.snapshot(updated, now))
         updated
@@ -236,10 +248,15 @@ defmodule QuizProject.Clocks do
     end
   end
 
-  defp persist(clock, attrs) do
-    clock
-    |> Ash.Changeset.for_update(:sync_state, attrs, authorize?: false)
-    |> Ash.update(return_notifications?: true)
+  # Sempre dentro de uma transação: o histórico é gravado junto com o estado.
+  defp persist(clock, attrs, now) do
+    with {:ok, updated, notifications} <-
+           clock
+           |> Ash.Changeset.for_update(:sync_state, attrs, authorize?: false)
+           |> Ash.update(return_notifications?: true) do
+      :ok = History.record(clock, attrs, now)
+      {:ok, updated, notifications}
+    end
   end
 
   defp validate_create(%{mode: mode, duration_ms: duration}) do

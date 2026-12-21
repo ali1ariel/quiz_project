@@ -36,9 +36,11 @@ defmodule QuizProject.Plans do
 
   @doc """
   Atualiza nome, descrição, árvore e sons. Um template nunca é editável:
-  devolve `{:error, :template_readonly}`.
+  devolve `{:error, :template_readonly}`. Um plano arquivado também não:
+  `{:error, :archived}`.
   """
   def update_plan(%Plan{template: true}, _attrs), do: {:error, :template_readonly}
+  def update_plan(%Plan{archived_at: %DateTime{}}, _attrs), do: {:error, :archived}
 
   def update_plan(%Plan{} = plan, attrs) when is_map(attrs) do
     with {:ok, attrs} <- prepare(attrs) do
@@ -53,6 +55,8 @@ defmodule QuizProject.Plans do
   Muda só nome e descrição. É a única edição que um template aceita; vale também
   para um plano comum, mas lá o caminho normal é `update_plan/2`.
   """
+  def update_details(%Plan{archived_at: %DateTime{}}, _attrs), do: {:error, :archived}
+
   def update_details(%Plan{} = plan, attrs) when is_map(attrs) do
     name = attrs |> fetch(:name) |> to_text() |> String.trim()
     description = attrs |> fetch(:description) |> to_text() |> String.trim()
@@ -68,6 +72,29 @@ defmodule QuizProject.Plans do
       |> Ash.update()
       |> broadcast_saved()
     end
+  end
+
+  @doc """
+  Arquiva o plano: ele some das listas, mas as execuções e o histórico ficam.
+  Os outros aparelhos do dono recebem `{:plan_archived, plan}`.
+  """
+  def archive_plan(%Plan{} = plan) do
+    case plan |> Ash.Changeset.for_update(:archive, %{}, authorize?: false) |> Ash.update() do
+      {:ok, archived} = result ->
+        Notifier.broadcast_archived(archived)
+        result
+
+      error ->
+        error
+    end
+  end
+
+  @doc "Desarquiva: o plano volta às listas (e aparece nos outros aparelhos)."
+  def unarchive_plan(%Plan{} = plan) do
+    plan
+    |> Ash.Changeset.for_update(:unarchive, %{}, authorize?: false)
+    |> Ash.update()
+    |> broadcast_saved()
   end
 
   defp broadcast_saved({:ok, plan} = result) do
@@ -112,10 +139,21 @@ defmodule QuizProject.Plans do
 
   def get_plan(id), do: Ash.get(Plan, id, authorize?: false)
 
-  @doc "Planos da chave, mais recentes primeiro."
+  @doc "O plano está arquivado? Arquivado só pode ser visto e desarquivado."
+  def archived?(%Plan{archived_at: at}), do: not is_nil(at)
+
+  @doc "Planos arquivados da chave, os arquivados há menos tempo primeiro."
+  def list_archived_plans(owner_key) when is_binary(owner_key) do
+    Plan
+    |> Ash.Query.filter(owner_key == ^owner_key and not is_nil(archived_at))
+    |> Ash.Query.sort(archived_at: :desc)
+    |> Ash.read!(authorize?: false)
+  end
+
+  @doc "Planos da chave (sem os arquivados), mais recentes primeiro."
   def list_plans(owner_key) when is_binary(owner_key) do
     Plan
-    |> Ash.Query.filter(owner_key == ^owner_key)
+    |> Ash.Query.filter(owner_key == ^owner_key and is_nil(archived_at))
     |> Ash.Query.sort(updated_at: :desc)
     |> Ash.read!(authorize?: false)
   end

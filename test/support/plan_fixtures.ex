@@ -47,4 +47,51 @@ defmodule QuizProject.PlanFixtures do
 
     [serie, descanso]
   end
+
+  @doc """
+  Árvore curta para testes de histórico: Aquecimento 10s, Circuito ×2 (Foco 10s,
+  Descanso 5s) e Alongamento 20s. São 6 etapas e 60s no total.
+  """
+  def warmup_tree do
+    foco =
+      Tree.new_timer(%{
+        "id" => "foco",
+        "name" => "Foco",
+        "color" => "blue",
+        "duration_ms" => 10_000
+      })
+
+    descanso =
+      Tree.new_timer(%{
+        "id" => "descanso",
+        "name" => "Descanso",
+        "color" => "gray",
+        "duration_ms" => 5_000
+      })
+
+    circuito =
+      Tree.new_block(%{
+        "id" => "circuito",
+        "name" => "Circuito",
+        "color" => "slate",
+        "repeat" => 2,
+        "children" => [foco, descanso]
+      })
+
+    [
+      Tree.new_timer(%{
+        "id" => "aquec",
+        "name" => "Aquecimento",
+        "color" => "amber",
+        "duration_ms" => 10_000
+      }),
+      circuito,
+      Tree.new_timer(%{
+        "id" => "along",
+        "name" => "Alongamento",
+        "color" => "green",
+        "duration_ms" => 20_000
+      })
+    ]
+  end
 end

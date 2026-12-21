@@ -12,6 +12,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
   alias QuizProject.Plans.Duration
   alias QuizProject.Plans.Flatten
   alias QuizProject.Plans.Progress
+  alias QuizProject.Plans.Executions
   alias QuizProject.Plans.Run
   alias QuizProject.Plans.Sounds
   alias QuizProject.Plans.Tree
@@ -22,6 +23,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
   def mount(%{"id" => id}, _session, socket) do
     with {:ok, plan} <- Plans.get_plan(id),
          true <- plan.owner_key == "user:#{socket.assigns.current_user.id}",
+         :ok <- if(Plans.archived?(plan), do: {:archived, plan}, else: :ok),
          false <- plan.template,
          %{steps: [_ | _] = steps, total_ms: total} <- Flatten.run(plan.tree),
          {:ok, snapshot} <- Run.current(plan, total) do
@@ -43,6 +45,12 @@ defmodule QuizProjectWeb.PlansLive.Run do
        )
        |> put_snapshot(snapshot)}
     else
+      {:archived, plan} ->
+        {:ok,
+         socket
+         |> put_flash(:error, "Plano arquivado não pode ser executado. Desarquive para executar.")
+         |> push_navigate(to: ~p"/plans/#{plan.id}")}
+
       # `false <- plan.template` falha com `true`; a checagem de dono, com `false`.
       true ->
         {:ok,
@@ -68,11 +76,16 @@ defmodule QuizProjectWeb.PlansLive.Run do
     assign(socket,
       snapshot: snapshot,
       status: snapshot.status,
+      finished_run: finished_run(snapshot),
       elapsed_ms: snapshot.elapsed_ms,
       loc: Progress.locate(steps, snapshot.elapsed_ms),
       focus?: socket.assigns.focus? and snapshot.status in [:running, :paused]
     )
   end
+
+  # A execução que acabou de fechar, para a tela de concluído linkar o detalhe.
+  defp finished_run(%{status: :finished, id: clock_id}), do: Executions.latest_for_clock(clock_id)
+  defp finished_run(_snapshot), do: nil
 
   @impl true
   def handle_event("play", _params, socket), do: command(socket, &Clocks.play/1)
@@ -555,19 +568,31 @@ defmodule QuizProjectWeb.PlansLive.Run do
         </div>
       </dl>
       <div class="w-full"><.run_bar segments={@segments} current={:all} /></div>
-      <div class="flex flex-wrap justify-center gap-3 pt-2">
+      <.link
+        :if={@finished_run}
+        id="run-view-execution"
+        navigate={~p"/plans/#{@plan.id}/history/#{@finished_run.session.id}"}
+        class="flex min-h-16 w-full items-center justify-between gap-3 rounded-2xl border-2 border-primary bg-primary/10 px-4 py-3 text-left transition hover:bg-primary/15"
+      >
+        <span class="flex flex-col gap-0.5">
+          <span class="font-bold">Ver esta execução</span>
+          <span class="text-[0.8rem] opacity-70">{Executions.summary(@finished_run.report)}</span>
+        </span>
+        <.icon name="hero-chevron-right" class="size-5 shrink-0" />
+      </.link>
+      <div class="flex w-full flex-col gap-3 pt-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-center">
         <button
           id="run-again"
           type="button"
           phx-click="again"
-          class="inline-flex h-12 items-center rounded-2xl bg-primary px-7 font-semibold text-primary-content transition hover:opacity-90"
+          class="inline-flex h-12 items-center justify-center rounded-2xl bg-primary px-7 font-semibold text-primary-content transition hover:opacity-90"
         >
           Executar de novo
         </button>
         <.link
           id="run-back"
           navigate={~p"/plans/#{@plan.id}"}
-          class="inline-flex h-12 items-center rounded-2xl border border-base-300 px-7 font-semibold transition hover:border-primary hover:text-primary"
+          class="inline-flex h-12 items-center justify-center rounded-2xl border border-base-300 px-7 font-semibold transition hover:border-primary hover:text-primary"
         >
           Voltar ao plano
         </.link>

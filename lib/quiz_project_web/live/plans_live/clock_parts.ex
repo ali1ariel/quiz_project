@@ -268,6 +268,7 @@ defmodule QuizProjectWeb.PlansLive.ClockParts do
           </div>
         </div>
       </.form>
+      <.history_button />
     </section>
     """
   end
@@ -304,9 +305,105 @@ defmodule QuizProjectWeb.PlansLive.ClockParts do
       >
         {if(@clock.status == :finished, do: "Editar configuração", else: "Parar e editar")}
       </button>
+      <.history_button />
     </section>
     """
   end
+
+  defp history_button(assigns) do
+    ~H"""
+    <button
+      id="clock-history-open"
+      type="button"
+      phx-click="open_history"
+      class="inline-flex h-11 items-center justify-center rounded-xl border border-base-300 px-4 text-sm font-semibold transition hover:border-primary hover:text-primary"
+    >
+      Histórico
+    </button>
+    """
+  end
+
+  attr :rows, :any, required: true, doc: "stream de `QuizProject.Clocks.Session`"
+
+  @doc "Modal com as execuções passadas do cronômetro simples."
+  def history_modal(assigns) do
+    ~H"""
+    <div
+      id="clock-history"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4"
+      phx-window-keydown="close_history"
+      phx-key="escape"
+    >
+      <div class="absolute inset-0 bg-black/50" phx-click="close_history"></div>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="clock-history-title"
+        class="relative flex max-h-[85vh] w-full max-w-lg flex-col gap-4 rounded-3xl border border-base-300 bg-base-100 p-6 shadow-xl"
+      >
+        <div class="flex items-center justify-between gap-4">
+          <h2 id="clock-history-title" class="text-xl font-bold tracking-tight">Histórico</h2>
+          <button
+            id="clock-history-close"
+            type="button"
+            phx-click="close_history"
+            class="inline-flex h-10 items-center rounded-xl border border-base-300 px-4 text-sm font-semibold transition hover:border-primary hover:text-primary"
+          >
+            Fechar
+          </button>
+        </div>
+        <ul
+          id="clock-history-list"
+          phx-update="stream"
+          class="-mx-1 flex flex-col overflow-y-auto px-1"
+        >
+          <li
+            id="clock-history-empty"
+            class="hidden rounded-2xl border border-dashed border-base-300 p-6 text-center text-sm opacity-70 only:block"
+          >
+            Nenhuma execução ainda. Elas aparecem aqui depois que você iniciar o cronômetro.
+          </li>
+          <li
+            :for={{id, session} <- @rows}
+            id={id}
+            class="flex items-center gap-3 border-b border-base-300 py-3 last:border-b-0"
+          >
+            <span
+              class="size-3 shrink-0 rounded-full"
+              style={"background: #{Palette.hex(session.color)}"}
+            ></span>
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-semibold">{session.name || "Cronômetro"}</p>
+              <p class="text-xs opacity-70">
+                {started_label(session)} · {mode_label(session.mode)} · {planned_label(session)}
+              </p>
+            </div>
+            <p class={[
+              "shrink-0 text-right text-sm font-semibold",
+              session.outcome == :in_progress && "opacity-70"
+            ]}>
+              {outcome_label(session)}
+            </p>
+          </li>
+        </ul>
+      </section>
+    </div>
+    """
+  end
+
+  # Horário de Brasília, UTC-3 fixo (ver `QuizProject.Priorities.Clock`).
+  defp started_label(%{started_at: at}),
+    do: at |> DateTime.add(-3, :hour) |> Calendar.strftime("%d/%m %H:%M")
+
+  defp planned_label(%{planned_ms: nil}), do: "sem limite"
+  defp planned_label(%{planned_ms: ms}), do: Duration.clock(ms)
+
+  defp outcome_label(%{outcome: :in_progress}), do: "Ainda não concluído"
+
+  defp outcome_label(%{outcome: :completed, elapsed_ms: ms}),
+    do: "Concluído · #{Duration.clock(ms)}"
+
+  defp outcome_label(%{outcome: :stopped, elapsed_ms: ms}), do: "Parado em #{Duration.clock(ms)}"
 
   attr :clock, :map, required: true
 

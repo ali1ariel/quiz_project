@@ -13,10 +13,11 @@ defmodule QuizProjectWeb.PlansLive.Index do
   alias QuizProject.Plans.Notifier, as: PlansNotifier
   alias QuizProject.Plans.Palette
   alias QuizProject.Plans.Sounds
-  import QuizProjectWeb.PlansLive.ClockParts, only: [screen: 1]
+  import QuizProjectWeb.PlansLive.ClockParts, only: [history_modal: 1, screen: 1]
   import QuizProjectWeb.PlansLive.IndexParts, only: [card: 1]
 
-  @tabs ~w(plans templates clocks)
+  # A aba "archived" fica encostada à direita da barra.
+  @tabs ~w(plans templates clocks archived)
 
   @impl true
   def mount(_params, _session, socket) do
@@ -32,10 +33,12 @@ defmodule QuizProjectWeb.PlansLive.Index do
        clock: nil,
        duration_draft: nil,
        focus?: false,
+       history_open?: false,
        members: Map.new(~w(plans templates), &{&1, MapSet.new()})
      )
      |> put_counts()
-     |> stream(:items, [])}
+     |> stream(:items, [])
+     |> stream(:history, [])}
   end
 
   @impl true
@@ -45,12 +48,27 @@ defmodule QuizProjectWeb.PlansLive.Index do
     {templates, plans} =
       socket |> owner_key() |> Plans.list_plans() |> Enum.split_with(& &1.template)
 
-    lists = %{"plans" => plans, "templates" => templates}
-    members = Map.new(lists, fn {key, list} -> {key, MapSet.new(list, & &1.id)} end)
+    members =
+      Map.new(%{"plans" => plans, "templates" => templates}, fn {key, list} ->
+        {key, MapSet.new(list, & &1.id)}
+      end)
+
+    lists = %{
+      "plans" => plans,
+      "templates" => templates,
+      "archived" =>
+        if(tab == "archived", do: Plans.list_archived_plans(owner_key(socket)), else: [])
+    }
 
     {:noreply,
      socket
-     |> assign(tab: tab, members: members, duration_draft: nil, focus?: false)
+     |> assign(
+       tab: tab,
+       members: members,
+       duration_draft: nil,
+       focus?: false,
+       history_open?: false
+     )
      |> put_counts()
      |> load_clock(tab)
      |> stream(:items, Map.get(lists, tab, []), reset: true)}
@@ -73,10 +91,16 @@ defmodule QuizProjectWeb.PlansLive.Index do
     key = if plan.template, do: "templates", else: "plans"
     socket = socket |> track(key, plan.id) |> put_counts()
 
-    if socket.assigns.tab == key,
-      do: {:noreply, stream_insert(socket, :items, plan, at: 0)},
-      else: {:noreply, socket}
+    # Na tela de arquivados, "salvo" é um plano que voltou (desarquivado em outro aparelho).
+    case socket.assigns.tab do
+      ^key -> {:noreply, stream_insert(socket, :items, plan, at: 0)}
+      "archived" -> {:noreply, stream_delete(socket, :items, plan)}
+      _ -> {:noreply, socket}
+    end
   end
+
+  # Plano arquivado neste ou em outro aparelho.
+  def handle_info({:plan_archived, plan}, socket), do: {:noreply, drop_plan(socket, plan)}
 
   def handle_info({:clock_updated, snapshot}, socket) do
     case socket.assigns.clock do
@@ -85,6 +109,35 @@ defmodule QuizProjectWeb.PlansLive.Index do
 
       _ ->
         {:noreply, socket}
+    end
+  end
+
+  # -- planos ----------------------------------------------------------------
+
+  @impl true
+  def handle_event("archive", %{"id" => id}, socket) do
+    with {:ok, plan} <- Plans.get_plan(id),
+         true <- plan.owner_key == owner_key(socket),
+         {:ok, archived} <- Plans.archive_plan(plan) do
+      {:noreply,
+       socket
+       |> drop_plan(archived)
+       |> put_flash(:info, "\"#{archived.name}\" foi arquivado.")}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Não foi possível arquivar o plano.")}
+    end
+  end
+
+  def handle_event("unarchive", %{"id" => id}, socket) do
+    with {:ok, plan} <- Plans.get_plan(id),
+         true <- plan.owner_key == owner_key(socket),
+         {:ok, restored} <- Plans.unarchive_plan(plan) do
+      {:noreply,
+       socket
+       |> stream_delete(:items, restored)
+       |> put_flash(:info, "\"#{restored.name}\" voltou para a lista.")}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Não foi possível desarquivar o plano.")}
     end
   end
 
@@ -109,6 +162,19 @@ defmodule QuizProjectWeb.PlansLive.Index do
       {:error, _} -> {:noreply, socket}
     end
   end
+
+  # Lê na hora de abrir: o que outro aparelho fez desde a última vez já aparece.
+  def handle_event("open_history", _params, socket) do
+    sessions = socket |> owner_key() |> Clocks.list_sessions()
+
+    {:noreply,
+     socket
+     |> assign(history_open?: true)
+     |> stream(:history, sessions, reset: true)}
+  end
+
+  def handle_event("close_history", _params, socket),
+    do: {:noreply, assign(socket, history_open?: false)}
 
   def handle_event("toggle_focus", _params, socket),
     do: {:noreply, update(socket, :focus?, &(not &1))}
@@ -200,6 +266,21 @@ defmodule QuizProjectWeb.PlansLive.Index do
 
   defp owner_key(socket), do: "user:#{socket.assigns.current_user.id}"
 
+  defp drop_plan(socket, plan) do
+    key = if plan.template, do: "templates", else: "plans"
+
+    socket =
+      socket
+      |> update(:members, &Map.update!(&1, key, fn ids -> MapSet.delete(ids, plan.id) end))
+      |> put_counts()
+
+    case socket.assigns.tab do
+      ^key -> stream_delete(socket, :items, plan)
+      "archived" -> stream_insert(socket, :items, plan, at: 0)
+      _ -> socket
+    end
+  end
+
   defp track(socket, key, id),
     do: update(socket, :members, &Map.update!(&1, key, fn ids -> MapSet.put(ids, id) end))
 
@@ -219,10 +300,12 @@ defmodule QuizProjectWeb.PlansLive.Index do
       loose_captures_count={@loose_captures_count}
     >
       <div id="plans-index" class="mx-auto max-w-6xl space-y-6">
-        <div class="flex flex-wrap items-end justify-between gap-4">
+        <%!-- `min-h-11` é a altura do botão "Novo plano": sem ele (cronômetro simples,
+             arquivados) o cabeçalho não encolhe e as abas ficam no mesmo lugar. --%>
+        <div class="flex min-h-11 flex-wrap items-end justify-between gap-4">
           <h1 class="text-3xl font-bold tracking-tight">Cronômetros</h1>
           <.link
-            :if={@tab != "clocks"}
+            :if={@tab not in ["clocks", "archived"]}
             id="plan-new"
             navigate={~p"/plans/new"}
             class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-content shadow-sm transition hover:opacity-90"
@@ -241,7 +324,12 @@ defmodule QuizProjectWeb.PlansLive.Index do
             label="Templates"
           />
           <.tab id="tab-clocks" current={@tab} key="clocks" label="Cronômetro simples" />
+          <.tab id="tab-archived" current={@tab} key="archived" label="Arquivados" class="ml-auto" />
         </nav>
+
+        <p :if={@tab == "archived"} id="archived-note" class="text-sm opacity-70">
+          Planos arquivados não aparecem nas outras abas. Desarquive para trazer de volta.
+        </p>
 
         <p :if={@tab == "templates"} id="templates-note" class="text-sm opacity-70">
           Templates são modelos: não podem ser editados nem executados, só visualizados.
@@ -255,6 +343,8 @@ defmodule QuizProjectWeb.PlansLive.Index do
           focus?={@focus?}
         />
 
+        <.history_modal :if={@tab == "clocks" and @history_open?} rows={@streams.history} />
+
         <div
           :if={@tab != "clocks"}
           id="items"
@@ -267,7 +357,12 @@ defmodule QuizProjectWeb.PlansLive.Index do
           >
             {empty_text(@tab)}
           </p>
-          <.card :for={{id, item} <- @streams.items} id={id} item={item} />
+          <.card
+            :for={{id, item} <- @streams.items}
+            id={id}
+            item={item}
+            archived?={@tab == "archived"}
+          />
         </div>
       </div>
     </Layouts.app>
@@ -279,6 +374,7 @@ defmodule QuizProjectWeb.PlansLive.Index do
   attr :key, :string, required: true
   attr :count, :integer, default: nil
   attr :label, :string, required: true
+  attr :class, :string, default: nil
 
   defp tab(assigns) do
     ~H"""
@@ -291,7 +387,8 @@ defmodule QuizProjectWeb.PlansLive.Index do
         if(@key == @current,
           do: "border-primary",
           else: "border-transparent opacity-70 hover:opacity-100"
-        )
+        ),
+        @class
       ]}
     >
       {@label} <span :if={@count} class="ml-1.5 text-xs opacity-70">{@count}</span>
@@ -308,4 +405,5 @@ defmodule QuizProjectWeb.PlansLive.Index do
     do: "Nenhum plano ainda. Crie o primeiro para montar uma sequência de cronômetros."
 
   defp empty_text("templates"), do: "Nenhum template ainda."
+  defp empty_text("archived"), do: "Nenhum plano arquivado."
 end

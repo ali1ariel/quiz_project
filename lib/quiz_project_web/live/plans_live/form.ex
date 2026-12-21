@@ -22,13 +22,21 @@ defmodule QuizProjectWeb.PlansLive.Form do
   def mount(%{"id" => id}, _session, socket) do
     with {:ok, plan} <- Plans.get_plan(id),
          true <- plan.owner_key == owner_key(socket) do
-      if plan.template do
-        {:ok,
-         socket
-         |> put_flash(:error, "Um template nunca pode ser editado.")
-         |> push_navigate(to: ~p"/plans/#{plan.id}")}
-      else
-        {:ok, setup(socket, plan, plan.name, plan.description || "", plan.tree)}
+      cond do
+        Plans.archived?(plan) ->
+          {:ok,
+           socket
+           |> put_flash(:error, "Plano arquivado não pode ser editado. Desarquive para editar.")
+           |> push_navigate(to: ~p"/plans/#{plan.id}")}
+
+        plan.template ->
+          {:ok,
+           socket
+           |> put_flash(:error, "Um template nunca pode ser editado.")
+           |> push_navigate(to: ~p"/plans/#{plan.id}")}
+
+        true ->
+          {:ok, setup(socket, plan, plan.name, plan.description || "", plan.tree)}
       end
     else
       _ ->
@@ -45,7 +53,8 @@ defmodule QuizProjectWeb.PlansLive.Form do
   def mount(%{"from" => from_id}, _session, socket) do
     with {:ok, source} <- Plans.get_plan(from_id),
          true <- source.owner_key == owner_key(socket),
-         true <- source.template do
+         true <- source.template,
+         false <- Plans.archived?(source) do
       name = Plans.copy_name(owner_key(socket), source.name)
 
       {:ok,
@@ -460,6 +469,7 @@ defmodule QuizProjectWeb.PlansLive.Form do
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(id), do: id
 
+  defp error_message(:archived), do: "Plano arquivado não pode ser editado."
   defp error_message(:blank_name), do: "Dê um nome ao plano e a cada bloco e cronômetro."
   defp error_message(:no_timers), do: "Adicione ao menos um cronômetro."
   defp error_message(:empty_block), do: "Há um bloco vazio. Adicione itens a ele ou remova-o."
