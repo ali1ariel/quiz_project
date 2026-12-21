@@ -13,7 +13,9 @@ permissions:
 jobs:
   deploy:
     name: "Deploy to EC2"
-    runs-on: ubuntu-latest
+    # Fixo (não ubuntu-latest): a release embute o ERTS e é linkada contra a
+    # glibc do runner, então precisa ser igual ou mais antiga que a da EC2.
+    runs-on: ubuntu-24.04
 
     environment: production
 
