@@ -1,0 +1,70 @@
+<Layouts.app flash={@flash} current_user={assigns[:current_user]}>
+  <div class="mx-auto max-w-md w-full pt-8" id="oauth-consent">
+    <h1 class="text-2xl font-bold text-center mb-1">Autorizar acesso</h1>
+    <p class="text-center text-sm opacity-70 mb-6">
+      <strong id="oauth-client-name">{@request.client.client_name}</strong>
+      quer acessar sua conta como {@current_user.email}.
+    </p>
+
+    <div class="rounded-2xl border border-base-300 p-4 mb-4" id="oauth-destination">
+      <p class="text-xs opacity-60">Depois de autorizar, você volta para</p>
+      <p class="font-mono text-sm break-all" id="oauth-redirect-host">{@redirect_host}</p>
+    </div>
+
+    <div
+      :if={!@trusted}
+      class="alert alert-warning rounded-2xl mb-4 text-sm"
+      id="oauth-untrusted-warning"
+    >
+      Este aplicativo não é o Claude. Autorize só se você mesmo o configurou e reconhece o
+      endereço acima. Por segurança, apenas a leitura já vem marcada.
+    </div>
+
+    <form method="post" action={~p"/oauth/authorize"} class="space-y-4" id="oauth-consent-form">
+      <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+      <input :for={{name, value} <- @fields} type="hidden" name={name} value={value} />
+
+      <fieldset class="rounded-2xl border border-base-300 p-4" id="oauth-scopes">
+        <legend class="px-1 text-sm font-semibold">Permissões</legend>
+        <label
+          :for={scope <- @request.scopes}
+          class="flex items-center gap-3 py-1 text-sm"
+          for={"oauth-scope-#{scope}"}
+        >
+          <input
+            type="checkbox"
+            name="granted_scopes[]"
+            value={scope}
+            id={"oauth-scope-#{scope}"}
+            checked={scope in @preselected}
+            class="checkbox checkbox-sm"
+          />
+          <code>{scope}</code>
+        </label>
+      </fieldset>
+
+      <button
+        type="submit"
+        name="decision"
+        value="approve"
+        class="btn btn-primary w-full rounded-full"
+        id="oauth-approve"
+      >
+        Autorizar
+      </button>
+      <button
+        type="submit"
+        name="decision"
+        value="deny"
+        class="btn btn-ghost w-full rounded-full"
+        id="oauth-deny"
+      >
+        Cancelar
+      </button>
+    </form>
+
+    <p class="text-xs text-center opacity-60 mt-6">
+      Você pode revogar esse acesso a qualquer momento em Configurações → Tokens.
+    </p>
+  </div>
+</Layouts.app>

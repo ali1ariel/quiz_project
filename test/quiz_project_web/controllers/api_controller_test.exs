@@ -53,7 +53,9 @@ defmodule QuizProjectWeb.ApiControllerTest do
   test "exige Bearer token nos endpoints protegidos", %{anonymous_conn: conn} do
     conn = get(conn, ~p"/api/v1/quizzes")
     assert %{"error" => %{"code" => "unauthorized"}} = json_response(conn, 401)
-    assert ["Bearer realm=\"quiz-api\""] = get_resp_header(conn, "www-authenticate")
+    assert [challenge] = get_resp_header(conn, "www-authenticate")
+    assert challenge =~ ~s(Bearer realm="quiz-api")
+    assert challenge =~ "/.well-known/oauth-protected-resource"
   end
 
   test "emite e revoga token com e-mail e senha", %{anonymous_conn: conn} do
