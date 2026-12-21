@@ -40,7 +40,7 @@ defmodule QuizProjectWeb.Layouts do
   attr :active_nav, :atom,
     default: nil,
     doc:
-      "destino principal ativo: :quizzes, :contents, :priorities, :kanban, :adaptive_study, :wish_store ou :account"
+      "destino principal ativo: :quizzes, :contents, :priorities, :kanban, :adaptive_study, :wish_store, :plans ou :account"
 
   attr :attempt_started_at, :any,
     default: nil,
@@ -63,27 +63,23 @@ defmodule QuizProjectWeb.Layouts do
          página de verdade quando o conteúdo passa da viewport. --%>
     <div class="flex min-h-dvh flex-col">
       <header class={[
-        "navbar px-4 sm:px-6 lg:px-8 border-b border-base-300 bg-base-100/95 backdrop-blur min-h-14 gap-2 shrink-0",
+        "relative flex h-14 shrink-0 items-center gap-3 border-b border-base-300 bg-base-100 px-4 sm:px-6 md:h-16 lg:px-8",
         @sticky_header? && "sticky top-0 z-50"
       ]}>
-        <div class="flex-1 min-w-0">
-          <.link navigate={~p"/"} class="flex w-fit items-center gap-2 font-bold text-lg">
-            <img src={~p"/images/logo.png"} alt="Quizzes" class="size-8 shrink-0 rounded-full" />
-            <span class="md:hidden lg:inline">Quiz<span class="text-primary">zes</span></span>
-          </.link>
-        </div>
+        <.link navigate={~p"/"} class="flex w-fit shrink-0 items-center gap-2 text-lg font-bold">
+          <img src={~p"/images/logo.png"} alt="Quizzes" class="size-8 shrink-0 rounded-full" />
+          <span class="md:hidden lg:inline">Quiz<span class="text-primary">zes</span></span>
+        </.link>
 
-        <%!-- navegação completa (desktop) --%>
+        <%!-- navegação principal (md+): só texto a partir de xl; abaixo disso, só
+             ícones, e apenas o destino ativo mostra o nome. O item ativo continua
+             clicável: clicar de novo nele é o atalho para voltar à raiz do menu. --%>
         <nav
           :if={@current_user}
           id="desktop-primary-nav"
-          class="absolute left-1/2 hidden -translate-x-1/2 items-center gap-2 md:flex"
+          class="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 md:flex"
           aria-label="Navegação principal"
         >
-          <%!-- O item ativo continua clicável, e não vira `<span>` estático: um
-             menu com várias telas (Estudo Adaptativo, Conteúdos) é raiz de
-             navegação própria, e clicar de novo nele é o atalho para voltar à
-             raiz de onde se está, em vez de morrer sem fazer nada. --%>
           <.nav_item
             id="desktop-nav-quizzes"
             navigate={~p"/dashboard"}
@@ -93,7 +89,6 @@ defmodule QuizProjectWeb.Layouts do
             title_active="Voltar para Meus quizzes"
             title_inactive="Criar, editar e acompanhar seus quizzes"
           />
-
           <.nav_item
             id="desktop-nav-contents"
             navigate={~p"/contents"}
@@ -103,7 +98,6 @@ defmodule QuizProjectWeb.Layouts do
             title_active="Voltar para a biblioteca de Conteúdos"
             title_inactive="Sua biblioteca de livros, focada na leitura"
           />
-
           <.nav_item
             id="desktop-nav-priorities"
             navigate={~p"/priorities"}
@@ -113,7 +107,6 @@ defmodule QuizProjectWeb.Layouts do
             title_active="Voltar para Prioridades"
             title_inactive="Categorias, itens e evolução pessoal"
           />
-
           <.nav_item
             id="desktop-nav-kanban"
             navigate={~p"/today"}
@@ -124,7 +117,6 @@ defmodule QuizProjectWeb.Layouts do
             title_inactive="Raias por prioridade, com o que é hoje"
             badge={@loose_captures_count}
           />
-
           <.nav_item
             id="desktop-nav-adaptive-study"
             navigate={~p"/study"}
@@ -134,7 +126,6 @@ defmodule QuizProjectWeb.Layouts do
             title_active="Voltar para a lista de Estudo Adaptativo"
             title_inactive="Ingestão e curadoria de materiais de estudo com Mapa Mental"
           />
-
           <.nav_item
             id="desktop-nav-wish-store"
             navigate={~p"/wish-store"}
@@ -144,7 +135,17 @@ defmodule QuizProjectWeb.Layouts do
             title_active="Voltar para a Wish Store"
             title_inactive="Carteira de pontos e recompensas"
           />
+          <.nav_item
+            id="desktop-nav-plans"
+            navigate={~p"/plans"}
+            icon="hero-clock"
+            label="Cronômetros"
+            active?={@active_nav == :plans}
+            title_active="Voltar para Cronômetros"
+            title_inactive="Planos de cronômetros e cronômetro simples"
+          />
         </nav>
+        <div class="flex-1"></div>
 
         <%!-- cronômetro da tentativa (todas as larguras) --%>
         <div
@@ -158,7 +159,7 @@ defmodule QuizProjectWeb.Layouts do
           <button
             type="button"
             data-timer-toggle
-            class="inline-flex h-10 items-center gap-2 rounded-full border border-base-300 px-3 text-sm font-semibold transition hover:border-primary hover:text-primary"
+            class="inline-flex h-11 items-center gap-2 rounded-full border border-base-300 px-3 text-sm font-semibold transition hover:border-primary hover:text-primary md:h-10"
             aria-pressed="false"
             aria-label="Mostrar ou ocultar o cronômetro da tentativa"
             title="Cronômetro da tentativa"
@@ -196,41 +197,95 @@ defmodule QuizProjectWeb.Layouts do
             }
           }
         </script>
+        <script :type={Phoenix.LiveView.ColocatedHook} name=".MenuDismiss">
+          export default {
+            mounted() {
+              this.close = () => { this.el.open = false }
+              this.onDocClick = (e) => {
+                if (this.el.open && !this.el.contains(e.target)) this.close()
+              }
+              this.onKey = (e) => {
+                if (e.key === "Escape" && this.el.open) this.close()
+              }
+              this.onInside = (e) => {
+                if (e.target.closest("a, [data-dismiss]")) this.close()
+              }
+              document.addEventListener("click", this.onDocClick)
+              document.addEventListener("keydown", this.onKey)
+              this.el.addEventListener("click", this.onInside)
+            },
+            destroyed() {
+              document.removeEventListener("click", this.onDocClick)
+              document.removeEventListener("keydown", this.onKey)
+            }
+          }
+        </script>
 
         <%!-- conta e aparência (desktop) --%>
-        <div class="hidden flex-none items-center justify-end gap-2 md:flex">
+        <div class="hidden flex-none items-center gap-2 md:flex">
           <%= if @current_user do %>
-            <%!-- E-mail e ícone no mesmo botão: ao passar o mouse, o e-mail cede
-               lugar ao rótulo da ação ("Configurações de conta") em vez de um
-               `title` nativo — junto no mesmo elemento, o hover explica o que
-               o clique faz sem precisar de um segundo alvo separado. --%>
-            <.link
-              id="desktop-nav-account"
-              navigate={~p"/settings"}
-              aria-current={@active_nav == :account && "page"}
-              aria-label="Configurações de conta"
-              class={[
-                "group inline-flex items-center gap-2 rounded-full py-2 pl-3 pr-4 text-sm font-semibold transition",
-                if(@active_nav == :account,
-                  do: "bg-primary text-primary-content shadow-sm",
-                  else: "opacity-65 hover:bg-base-200 hover:opacity-100"
-                )
-              ]}
-            >
-              <.icon name="hero-user-circle" class="size-5 shrink-0" />
-              <span class="hidden max-w-44 truncate xl:block">
-                <span class="group-hover:hidden">{@current_user.email}</span>
-                <span class="hidden group-hover:inline">Configurações de conta</span>
-              </span>
-            </.link>
-            <.link
-              id="desktop-logout"
-              href={~p"/logout"}
-              method="delete"
-              class="rounded-full border border-base-300 px-4 py-2 text-sm font-semibold transition hover:border-error/40 hover:bg-error/10 hover:text-error"
-            >
-              Sair
-            </.link>
+            <details id="account-menu" class="relative" phx-hook=".MenuDismiss">
+              <summary
+                id="account-menu-trigger"
+                class="flex h-10 cursor-pointer list-none items-center gap-1.5 rounded-full border border-base-300 p-[3px] pr-2.5 transition hover:border-primary/50 hover:bg-base-200 [&::-webkit-details-marker]:hidden"
+                aria-label="Abrir menu da conta"
+                title={@current_user.email}
+              >
+                <span class="grid size-8 place-items-center rounded-full bg-primary text-sm font-bold text-primary-content">
+                  {avatar_initial(@current_user)}
+                </span>
+                <.icon name="hero-chevron-down-micro" class="size-4 opacity-60" />
+              </summary>
+              <div class="absolute right-0 top-full z-50 mt-2 w-80 space-y-1 rounded-2xl border border-base-300 bg-base-100 p-2 shadow-xl">
+                <div class="flex items-center gap-3 px-2.5 pb-3 pt-2">
+                  <span class="grid size-10 shrink-0 place-items-center rounded-full bg-primary font-bold text-primary-content">
+                    {avatar_initial(@current_user)}
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block text-xs opacity-65">Conectado como</span>
+                    <span class="block truncate text-sm font-semibold">{@current_user.email}</span>
+                  </span>
+                </div>
+                <.link
+                  id="desktop-nav-account"
+                  navigate={~p"/settings"}
+                  aria-current={@active_nav == :account && "page"}
+                  class={[
+                    "flex items-center gap-3 rounded-xl px-2.5 py-2.5 transition",
+                    if(@active_nav == :account,
+                      do: "bg-primary/10 text-primary",
+                      else: "hover:bg-base-200"
+                    )
+                  ]}
+                >
+                  <.icon name="hero-user-circle" class="size-5 shrink-0 opacity-70" />
+                  <span class="text-sm font-semibold">
+                    Configurações de conta
+                    <span class="block text-xs font-normal opacity-65">
+                      Perfil, senha e tokens da API
+                    </span>
+                  </span>
+                </.link>
+                <.link
+                  href={~p"/api/docs"}
+                  class="flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-sm font-semibold transition hover:bg-base-200"
+                >
+                  <.icon name="hero-code-bracket" class="size-5 shrink-0 opacity-70" />
+                  Docs para desenvolvedores
+                </.link>
+                <div class="mx-1 my-1 h-px bg-base-300"></div>
+                <.appearance_panel id="appearance-control" skin_id="skin-select" />
+                <div class="mx-1 my-1 h-px bg-base-300"></div>
+                <.link
+                  id="desktop-logout"
+                  href={~p"/logout"}
+                  method="delete"
+                  class="flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-sm font-semibold text-error transition hover:bg-error/10"
+                >
+                  <.icon name="hero-arrow-right-on-rectangle" class="size-5 shrink-0" /> Sair
+                </.link>
+              </div>
+            </details>
           <% else %>
             <.link navigate={~p"/login"} class="rounded-full px-4 py-2 text-sm font-semibold">
               Entrar
@@ -241,145 +296,128 @@ defmodule QuizProjectWeb.Layouts do
             >
               Criar conta
             </.link>
+            <details id="guest-appearance-menu" class="relative" phx-hook=".MenuDismiss">
+              <summary
+                class="grid size-10 cursor-pointer list-none place-items-center rounded-full border border-base-300 transition hover:bg-base-200 [&::-webkit-details-marker]:hidden"
+                aria-label="Abrir controles de aparência"
+                title="Aparência"
+              >
+                <.icon name="hero-swatch" class="size-5 opacity-70" />
+              </summary>
+              <div class="absolute right-0 top-full z-50 mt-2 w-80 rounded-2xl border border-base-300 bg-base-100 p-2 shadow-xl">
+                <.appearance_panel id="appearance-control" skin_id="skin-select" />
+              </div>
+            </details>
           <% end %>
-          <.appearance_control />
         </div>
 
         <%!-- menu compacto (mobile) --%>
-        <details class="dropdown dropdown-end md:hidden flex-none" id="mobile-menu">
-          <summary class="btn btn-ghost btn-circle" aria-label="Abrir menu">
+        <details id="mobile-menu" class="flex-none md:hidden" phx-hook=".MenuDismiss">
+          <summary
+            class="grid size-11 cursor-pointer list-none place-items-center rounded-full transition hover:bg-base-200 [&::-webkit-details-marker]:hidden"
+            aria-label="Abrir menu"
+          >
             <.icon name="hero-bars-3" class="size-6" />
           </summary>
-          <div class="dropdown-content z-40 mt-3 w-64 max-w-[calc(100vw-2rem)] card qcard bg-base-200 p-4 space-y-4">
-            <div class="space-y-2">
-              <%= if @current_user do %>
-                <p class="text-xs opacity-70 truncate px-1">{@current_user.email}</p>
-                <.link
+          <div data-dismiss class="fixed inset-x-0 bottom-0 top-14 z-40 bg-black/35"></div>
+          <div class="absolute inset-x-0 top-full z-50 max-h-[calc(100dvh-3.5rem)] space-y-4 overflow-y-auto rounded-b-3xl border-b border-base-300 bg-base-100 p-4 shadow-xl">
+            <%= if @current_user do %>
+              <.link
+                id="mobile-nav-account"
+                navigate={~p"/settings"}
+                class="flex items-center gap-3 rounded-2xl bg-base-200 px-3 py-2.5"
+              >
+                <span class="grid size-10 shrink-0 place-items-center rounded-full bg-primary font-bold text-primary-content">
+                  {avatar_initial(@current_user)}
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-sm font-semibold">{@current_user.email}</span>
+                  <span class="block text-xs opacity-65">Conta e API · perfil, senha e tokens</span>
+                </span>
+                <.icon name="hero-chevron-right-micro" class="size-4 opacity-60" />
+              </.link>
+
+              <nav class="grid grid-cols-2 gap-2" aria-label="Navegação principal">
+                <.mobile_tile
                   navigate={~p"/dashboard"}
-                  class="flex items-center gap-3 rounded-2xl border border-base-300 px-3 py-2.5 transition hover:border-primary hover:bg-base-100"
-                >
-                  <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                    <.icon name="hero-rectangle-stack" class="size-4" />
-                  </span>
-                  <span class="min-w-0 text-left">
-                    <span class="block text-sm font-semibold">Meus quizzes</span>
-                    <span class="block truncate text-[0.68rem] opacity-70">
-                      Criar, editar e acompanhar
-                    </span>
-                  </span>
-                </.link>
-                <.link
+                  icon="hero-rectangle-stack"
+                  label="Meus quizzes"
+                  sub="Criar e acompanhar"
+                  active?={@active_nav == :quizzes}
+                />
+                <.mobile_tile
                   navigate={~p"/contents"}
-                  class="flex items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 transition hover:border-base-300 hover:bg-base-100"
-                >
-                  <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                    <.icon name="hero-book-open" class="size-4" />
-                  </span>
-                  <span class="min-w-0 text-left">
-                    <span class="block text-sm font-semibold">Conteúdos</span>
-                    <span class="block truncate text-[0.68rem] opacity-70">Biblioteca e leitura</span>
-                  </span>
-                </.link>
-                <.link
+                  icon="hero-book-open"
+                  label="Conteúdos"
+                  sub="Biblioteca e leitura"
+                  active?={@active_nav == :contents}
+                />
+                <.mobile_tile
                   navigate={~p"/priorities"}
-                  class="flex items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 transition hover:border-base-300 hover:bg-base-100"
-                >
-                  <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                    <.icon name="hero-flag" class="size-4" />
-                  </span>
-                  <span class="min-w-0 text-left">
-                    <span class="block text-sm font-semibold">Prioridades</span>
-                    <span class="block truncate text-[0.68rem] opacity-70">
-                      Categorias, itens e evolução
-                    </span>
-                  </span>
-                </.link>
-                <.link
+                  icon="hero-flag"
+                  label="Prioridades"
+                  sub="Categorias e evolução"
+                  active?={@active_nav == :priorities}
+                />
+                <.mobile_tile
                   navigate={~p"/today"}
-                  class="flex items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 transition hover:border-base-300 hover:bg-base-100"
-                >
-                  <span class="relative grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                    <.icon name="hero-view-columns" class="size-4" />
-                    <span
-                      :if={@loose_captures_count > 0}
-                      class="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-error px-1 text-[0.6rem] font-bold text-error-content"
-                    >
-                      {@loose_captures_count}
-                    </span>
-                  </span>
-                  <span class="min-w-0 text-left">
-                    <span class="block text-sm font-semibold">Kanban</span>
-                    <span class="block truncate text-[0.68rem] opacity-70">
-                      Raias por prioridade, hoje
-                    </span>
-                  </span>
-                </.link>
-                <.link
+                  icon="hero-view-columns"
+                  label="Kanban"
+                  sub="Raias, hoje"
+                  active?={@active_nav == :kanban}
+                  badge={@loose_captures_count}
+                />
+                <.mobile_tile
+                  navigate={~p"/study"}
+                  icon="hero-academic-cap"
+                  label="Estudo Adaptativo"
+                  sub="Materiais e Mapa Mental"
+                  active?={@active_nav == :adaptive_study}
+                />
+                <.mobile_tile
                   navigate={~p"/wish-store"}
-                  class="flex items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 transition hover:border-base-300 hover:bg-base-100"
-                >
-                  <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                    <.icon name="hero-gift" class="size-4" />
-                  </span>
-                  <span class="min-w-0 text-left">
-                    <span class="block text-sm font-semibold">Wish Store</span>
-                    <span class="block truncate text-[0.68rem] opacity-70">
-                      Carteira de pontos e recompensas
-                    </span>
-                  </span>
-                </.link>
-                <.link
-                  navigate={~p"/settings"}
-                  class="flex items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 transition hover:border-base-300 hover:bg-base-100"
-                >
-                  <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                    <.icon name="hero-user-circle" class="size-4" />
-                  </span>
-                  <span class="min-w-0 text-left">
-                    <span class="block text-sm font-semibold">Conta e API</span>
-                    <span class="block truncate text-[0.68rem] opacity-70">Perfil, senha e tokens</span>
-                  </span>
-                </.link>
-                <.link
-                  href={~p"/logout"}
-                  method="delete"
-                  class="btn btn-ghost btn-sm w-full rounded-full"
-                >
-                  Sair
-                </.link>
-              <% else %>
-                <.link navigate={~p"/login"} class="btn btn-outline btn-sm w-full rounded-full">
-                  Entrar
-                </.link>
-                <.link
-                  navigate={~p"/register"}
-                  class="btn btn-primary btn-sm w-full rounded-full"
-                >
+                  icon="hero-gift"
+                  label="Wish Store"
+                  sub="Pontos e recompensas"
+                  active?={@active_nav == :wish_store}
+                />
+                <.mobile_tile
+                  id="mobile-nav-plans"
+                  navigate={~p"/plans"}
+                  icon="hero-clock"
+                  label="Cronômetros"
+                  sub="Planos e cronômetro simples"
+                  active?={@active_nav == :plans}
+                  class="col-span-2"
+                />
+              </nav>
+            <% else %>
+              <div class="grid grid-cols-2 gap-2">
+                <.link navigate={~p"/login"} class="btn btn-outline rounded-full">Entrar</.link>
+                <.link navigate={~p"/register"} class="btn btn-primary rounded-full">
                   Criar conta
                 </.link>
-              <% end %>
-              <.link href={~p"/api/docs"} class="btn btn-ghost btn-sm w-full rounded-full">
-                Docs para desenvolvedores
-              </.link>
-            </div>
+              </div>
+            <% end %>
 
-            <div class="flex items-center justify-between gap-3">
-              <label class="text-xs opacity-70" for="skin-select-mobile">Estilo</label>
-              <select
-                id="skin-select-mobile"
-                data-skin-select
-                phx-update="ignore"
-                class="select select-sm rounded-full w-auto"
+            <.appearance_panel id="appearance-control-mobile" skin_id="skin-select-mobile" />
+
+            <div class="flex gap-2">
+              <.link
+                href={~p"/api/docs"}
+                class="flex h-11 flex-1 items-center justify-center rounded-full border border-base-300 text-sm font-semibold"
               >
-                <option value="sobrio">Sóbrio</option>
-                <option value="aurora">Aurora</option>
-                <option value="classico">Clássico</option>
-              </select>
-            </div>
-
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-xs opacity-70">Tema</span>
-              <.theme_toggle />
+                Docs para devs
+              </.link>
+              <.link
+                :if={@current_user}
+                id="mobile-logout"
+                href={~p"/logout"}
+                method="delete"
+                class="flex h-11 flex-1 items-center justify-center rounded-full border border-error/30 bg-error/10 text-sm font-semibold text-error"
+              >
+                Sair
+              </.link>
             </div>
           </div>
         </details>
@@ -414,30 +452,104 @@ defmodule QuizProjectWeb.Layouts do
 
   # Item da navegação principal. Continua `<.link>` ativo ou não — só a
   # aparência e o `title` mudam — porque a raiz de cada menu também precisa
-  # de destino quando já se está nela.
+  # de destino quando já se está nela. Até `xl` só o ícone (e o nome, se
+  # ativo); de `xl` em diante, ícone e texto.
   defp nav_item(assigns) do
     ~H"""
     <.link
       id={@id}
       navigate={@navigate}
       aria-current={@active? && "page"}
+      aria-label={@label}
       class={[
-        "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition [transform:translateZ(0)]",
+        "relative inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold transition",
         if(@active?,
-          do: "bg-primary text-primary-content shadow-sm",
-          else: "opacity-65 hover:bg-base-200 hover:opacity-100"
+          do: "bg-primary/10 px-3.5 text-primary xl:gap-1.5 xl:px-2.5 2xl:px-4",
+          else:
+            "w-10 text-base-content/65 hover:bg-base-200 hover:text-base-content xl:w-auto xl:gap-1.5 xl:px-2.5 2xl:px-4"
         )
       ]}
       title={if @active?, do: @title_active, else: @title_inactive}
     >
-      <.icon name={@icon} class="size-4" /> {@label}
+      <.icon name={@icon} class="size-5 shrink-0 xl:size-4" />
+      <span class={[!@active? && "hidden xl:inline"]}>{@label}</span>
       <span
         :if={@badge && @badge > 0}
-        class="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-error px-1 text-[0.65rem] font-bold text-error-content"
+        class="absolute -right-0.5 -top-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-error px-1 text-[0.65rem] font-bold text-error-content xl:static xl:ml-0.5"
       >
         {@badge}
       </span>
     </.link>
+    """
+  end
+
+  attr :id, :string, default: nil
+  attr :navigate, :string, required: true
+  attr :icon, :string, required: true
+  attr :label, :string, required: true
+  attr :sub, :string, required: true
+  attr :active?, :boolean, required: true
+  attr :badge, :integer, default: nil
+  attr :class, :string, default: nil
+
+  defp mobile_tile(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      navigate={@navigate}
+      aria-current={@active? && "page"}
+      class={[
+        "relative flex min-h-21 flex-col gap-2 rounded-2xl border p-3 transition",
+        if(@active?,
+          do: "border-primary bg-primary/10",
+          else: "border-base-300 hover:border-primary/50 hover:bg-base-200"
+        ),
+        @class
+      ]}
+    >
+      <.icon name={@icon} class="size-5 text-primary" />
+      <span>
+        <span class="block text-sm font-semibold">{@label}</span>
+        <span class="block text-xs opacity-65">{@sub}</span>
+      </span>
+      <span
+        :if={@badge && @badge > 0}
+        class="absolute right-2.5 top-2.5 inline-flex min-w-4 items-center justify-center rounded-full bg-error px-1 text-[0.65rem] font-bold text-error-content"
+      >
+        {@badge}
+      </span>
+    </.link>
+    """
+  end
+
+  defp avatar_initial(user), do: user.email |> to_string() |> String.first() |> String.upcase()
+
+  attr :id, :string, required: true
+  attr :skin_id, :string, required: true
+
+  @doc "Estilo visual e tema, juntos — usado dentro dos menus de conta."
+  def appearance_panel(assigns) do
+    ~H"""
+    <div id={@id} class="space-y-2 px-2.5 py-2">
+      <div class="flex items-center justify-between gap-3">
+        <label class="text-xs font-semibold opacity-65" for={@skin_id}>Estilo</label>
+        <select
+          id={@skin_id}
+          data-skin-select
+          phx-update="ignore"
+          class="select select-sm w-40 rounded-full"
+          title="Estilo visual"
+        >
+          <option value="sobrio">Sóbrio</option>
+          <option value="aurora">Aurora</option>
+          <option value="classico">Clássico</option>
+        </select>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <span class="text-xs font-semibold opacity-65">Tema</span>
+        <div class="w-40"><.theme_toggle /></div>
+      </div>
+    </div>
     """
   end
 
@@ -486,45 +598,6 @@ defmodule QuizProjectWeb.Layouts do
         >
           Clique aqui para ver o resultado
         </button>
-      </div>
-    </div>
-    """
-  end
-
-  @doc "Controle compacto de aparência que se expande horizontalmente."
-  def appearance_control(assigns) do
-    ~H"""
-    <div
-      id="appearance-control"
-      class="group relative h-10 w-10 shrink-0 overflow-hidden rounded-full transition-[width] duration-300 ease-out hover:w-[16rem] focus-within:w-[16rem]"
-    >
-      <div class="absolute inset-y-0 right-0 flex w-[16rem] flex-row-reverse items-center gap-2 rounded-full border border-base-300 bg-base-100 p-1 shadow-sm">
-        <button
-          id="appearance-trigger"
-          type="button"
-          class="grid size-8 shrink-0 place-items-center rounded-full text-base-content/65 transition group-hover:bg-primary/10 group-hover:text-primary group-focus-within:bg-primary/10 group-focus-within:text-primary"
-          aria-label="Abrir controles de aparência"
-          title="Aparência"
-        >
-          <.icon name="hero-swatch" class="size-5" />
-        </button>
-
-        <div class="invisible flex min-w-0 flex-1 items-center justify-end gap-2 opacity-0 transition-opacity duration-200 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-          <label class="sr-only" for="skin-select">Estilo visual</label>
-          <select
-            id="skin-select"
-            data-skin-select
-            phx-update="ignore"
-            class="h-8 w-24 rounded-full border border-base-300 bg-base-100 px-2 text-xs font-medium outline-none transition focus:border-primary"
-            title="Estilo visual"
-          >
-            <option value="sobrio">Sóbrio</option>
-            <option value="aurora">Aurora</option>
-            <option value="classico">Clássico</option>
-          </select>
-          <span class="h-5 w-px bg-base-300"></span>
-          <.theme_toggle />
-        </div>
       </div>
     </div>
     """
