@@ -10,6 +10,7 @@ defmodule QuizProject.OAuth.RefreshToken do
     field :token_hash, :string
     field :scopes, {:array, :string}
     field :expires_at, :utc_datetime_usec
+    field :used_at, :utc_datetime_usec
     field :client_id, :binary_id
     field :user_id, :binary_id
     field :api_token_id, :binary_id

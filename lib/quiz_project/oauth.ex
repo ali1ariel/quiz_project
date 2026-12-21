@@ -3,10 +3,16 @@ defmodule QuizProject.OAuth do
   Servidor de autorização OAuth 2.1 para clientes MCP (claude.ai, etc.).
 
   Só existe um fluxo: `authorization_code` com PKCE S256 e clientes públicos
-  registrados dinamicamente (RFC 7591). O access token emitido é um
+  registrados dinamicamente (RFC 7591). O access token é um
   `QuizProject.Accounts.ApiToken` comum, com expiração curta e escopos
   limitados, então `QuizProjectWeb.ApiAuth` e as tools do MCP não mudam.
-  O refresh token é rotativo: cada uso apaga o anterior e emite um par novo.
+
+  Cada autorização gera um único `ApiToken`. No refresh, o **mesmo** registro
+  ganha um novo hash e uma nova expiração (o token antigo deixa de valer na
+  hora) e o refresh token é rotacionado. Como o refresh token aponta para o
+  `ApiToken` com `on_delete: :delete_all`, revogar o token em Configurações →
+  Tokens também mata o refresh. Um refresh token já usado que reaparece é
+  tratado como vazamento e revoga o grant inteiro.
 
   Códigos e refresh tokens são guardados apenas como hash SHA-256.
   """
@@ -20,16 +26,29 @@ defmodule QuizProject.OAuth do
   @code_ttl_seconds 600
   @access_ttl_seconds 3600
   @refresh_ttl_seconds 30 * 24 * 3600
+  @used_refresh_retention_seconds 7 * 24 * 3600
+  @unused_client_retention_seconds 30 * 24 * 3600
   @max_redirect_uris 10
+  @max_registrations_per_hour 100
   @loopback_hosts ["localhost", "127.0.0.1", "::1"]
+  @trusted_hosts ["claude.ai", "claude.com"]
+  @read_scope "quizzes:read"
 
   def scopes_supported, do: Accounts.api_scopes()
 
   ## Registro de clientes (RFC 7591)
 
-  @doc "Registra um cliente público. `params` é o corpo JSON da requisição."
+  @doc """
+  Registra um cliente público. `params` é o corpo JSON da requisição.
+
+  O endpoint é anônimo, então há um teto global de registros por hora, e
+  registros antigos sem uso são apagados a cada chamada.
+  """
   def register_client(params) when is_map(params) do
-    with {:ok, uris} <- validate_redirect_uris(Map.get(params, "redirect_uris")) do
+    purge_stale()
+
+    with {:ok, uris} <- validate_redirect_uris(Map.get(params, "redirect_uris")),
+         :ok <- check_registration_rate() do
       Repo.insert(%Client{
         client_name: normalize_client_name(Map.get(params, "client_name")),
         redirect_uris: uris
@@ -37,12 +56,19 @@ defmodule QuizProject.OAuth do
     end
   end
 
+  defp check_registration_rate do
+    since = DateTime.add(DateTime.utc_now(), -3600, :second)
+    recent = Repo.aggregate(from(c in Client, where: c.inserted_at > ^since), :count)
+
+    if recent < @max_registrations_per_hour, do: :ok, else: {:error, :rate_limited}
+  end
+
   defp validate_redirect_uris(uris) when is_list(uris) do
-    if uris != [] and length(uris) <= @max_redirect_uris and Enum.all?(uris, &valid_redirect_uri?/1) do
-      {:ok, Enum.uniq(uris)}
-    else
-      {:error, :invalid_redirect_uri}
-    end
+    valid? =
+      uris != [] and length(uris) <= @max_redirect_uris and
+        Enum.all?(uris, &valid_redirect_uri?/1)
+
+    if valid?, do: {:ok, Enum.uniq(uris)}, else: {:error, :invalid_redirect_uri}
   end
 
   defp validate_redirect_uris(_), do: {:error, :invalid_redirect_uri}
@@ -79,6 +105,8 @@ defmodule QuizProject.OAuth do
   Erros de `client_id`/`redirect_uri` nunca redirecionam (RFC 6749 §4.1.2.1):
   voltam como `{:error, :invalid_client | :invalid_redirect_uri}`. Os demais
   voltam como `{:error, {:redirect, uri, state, error, description}}`.
+
+  `scopes` é o conjunto *oferecido* ao usuário; o que vale é o que ele marca.
   """
   def validate_authorization_request(params) do
     with {:ok, client} <- fetch_client(params["client_id"]),
@@ -92,7 +120,8 @@ defmodule QuizProject.OAuth do
            {:redirect, redirect_uri, state, "unsupported_response_type",
             "Apenas response_type=code é suportado."}}
 
-        params["code_challenge_method"] != "S256" or not valid_challenge?(params["code_challenge"]) ->
+        params["code_challenge_method"] != "S256" or
+            not valid_challenge?(params["code_challenge"]) ->
           {:error,
            {:redirect, redirect_uri, state, "invalid_request",
             "PKCE com code_challenge_method=S256 é obrigatório."}}
@@ -109,6 +138,35 @@ defmodule QuizProject.OAuth do
       end
     end
   end
+
+  @doc """
+  Redirects de clientes oficiais (claude.ai) e de loopback (CLIs na própria
+  máquina do usuário). Qualquer outro host é tratado como desconhecido na
+  tela de consentimento.
+  """
+  def trusted_redirect?(uri) when is_binary(uri) do
+    case URI.parse(uri) do
+      %URI{host: host} when host in @trusted_hosts or host in @loopback_hosts -> true
+      _ -> false
+    end
+  end
+
+  def trusted_redirect?(_uri), do: false
+
+  @doc """
+  Escopos que já vêm marcados na tela de consentimento: todos para um redirect
+  confiável; só leitura para um desconhecido.
+  """
+  def default_scopes(%{redirect_uri: uri, scopes: scopes}) do
+    if trusted_redirect?(uri), do: scopes, else: Enum.filter(scopes, &(&1 == @read_scope))
+  end
+
+  @doc "Interseção entre o que foi oferecido e o que o usuário marcou."
+  def grant_scopes(%{scopes: offered}, submitted) when is_list(submitted) do
+    Enum.filter(offered, &(&1 in submitted))
+  end
+
+  def grant_scopes(_request, _submitted), do: []
 
   defp fetch_client(client_id) when is_binary(client_id) do
     with {:ok, uuid} <- Ecto.UUID.cast(client_id),
@@ -145,6 +203,7 @@ defmodule QuizProject.OAuth do
 
   @doc "Emite o authorization code (valor puro) depois que o usuário aprova."
   def create_authorization_code(%{id: user_id}, request) do
+    purge_stale()
     raw = random_secret("qc_")
 
     Repo.insert!(%AuthCode{
@@ -163,14 +222,16 @@ defmodule QuizProject.OAuth do
   ## Token endpoint
 
   @doc "Troca um authorization code (+ PKCE) por access e refresh token."
-  def exchange_code(%{"code" => code, "code_verifier" => verifier, "redirect_uri" => redirect_uri} = params)
+  def exchange_code(
+        %{"code" => code, "code_verifier" => verifier, "redirect_uri" => redirect_uri} = params
+      )
       when is_binary(code) and is_binary(verifier) and is_binary(redirect_uri) do
     # O code é apagado antes de qualquer checagem: mesmo se ela falhar, ele
     # não pode ser tentado de novo.
     case consume_code(code) do
       {:ok, auth} ->
         if code_matches?(auth, params["client_id"], redirect_uri, verifier) do
-          issue_pair(auth.user_id, auth.client_id, auth.scopes)
+          issue_grant(auth.user_id, auth.client_id, auth.scopes)
         else
           {:error, :invalid_grant}
         end
@@ -219,33 +280,73 @@ defmodule QuizProject.OAuth do
 
   defp same_client?(_expected, _given), do: false
 
-  @doc "Troca um refresh token por um novo par, invalidando o anterior."
+  @doc """
+  Troca um refresh token por um novo par.
+
+  O refresh token é "reivindicado" com um UPDATE condicional (`used_at` nulo),
+  então duas requisições simultâneas não rotacionam o mesmo token. Se um token
+  já usado reaparecer, o grant inteiro é revogado.
+  """
   def refresh(%{"refresh_token" => raw} = params) when is_binary(raw) do
+    hash = Accounts.hash_token(raw)
     now = DateTime.utc_now()
 
-    query =
+    claim =
       from(r in RefreshToken,
-        where: r.token_hash == ^Accounts.hash_token(raw) and r.expires_at > ^now,
+        where: r.token_hash == ^hash and is_nil(r.used_at) and r.expires_at > ^now,
         select: r
       )
 
-    case Repo.delete_all(query) do
+    case Repo.update_all(claim, set: [used_at: now]) do
       {1, [old]} ->
         if same_client?(old.client_id, params["client_id"]) do
-          delete_api_token(old.api_token_id)
-          issue_pair(old.user_id, old.client_id, old.scopes)
+          rotate(old)
         else
           {:error, :invalid_grant}
         end
 
       _ ->
+        revoke_grant_if_reused(hash)
         {:error, :invalid_grant}
     end
   end
 
   def refresh(_params), do: {:error, :invalid_request}
 
-  defp issue_pair(user_id, client_id, scopes) do
+  defp revoke_grant_if_reused(hash) do
+    reused =
+      from(r in RefreshToken,
+        where: r.token_hash == ^hash and not is_nil(r.used_at),
+        select: r.api_token_id
+      )
+
+    case Repo.one(reused) do
+      nil -> :ok
+      api_token_id -> delete_api_token(api_token_id)
+    end
+  end
+
+  defp rotate(old) do
+    access = random_secret("quiz_")
+    refresh = random_secret("qr_")
+    now = DateTime.utc_now()
+
+    Repo.transaction(fn ->
+      Repo.update_all(
+        from(t in "api_tokens", where: t.id == type(^old.api_token_id, :binary_id)),
+        set: [
+          token_hash: Accounts.hash_token(access),
+          expires_at: expires_in(@access_ttl_seconds),
+          updated_at: now
+        ]
+      )
+
+      insert_refresh_token(refresh, old.client_id, old.user_id, old.api_token_id, old.scopes)
+      token_response(access, refresh, old.scopes)
+    end)
+  end
+
+  defp issue_grant(user_id, client_id, scopes) do
     client_name =
       case Repo.get(Client, client_id) do
         %Client{client_name: name} -> name
@@ -260,34 +361,40 @@ defmodule QuizProject.OAuth do
              expires_at: expires_in(@access_ttl_seconds)
            }) do
       refresh = random_secret("qr_")
+      insert_refresh_token(refresh, client_id, user_id, record.id, scopes)
 
-      Repo.insert!(%RefreshToken{
-        token_hash: Accounts.hash_token(refresh),
-        scopes: scopes,
-        expires_at: expires_in(@refresh_ttl_seconds),
-        client_id: client_id,
-        user_id: user_id,
-        api_token_id: record.id
-      })
-
-      {:ok,
-       %{
-         access_token: access,
-         token_type: "Bearer",
-         expires_in: @access_ttl_seconds,
-         refresh_token: refresh,
-         scope: Enum.join(scopes, " ")
-       }}
+      {:ok, token_response(access, refresh, scopes)}
     else
       _ -> {:error, :invalid_grant}
     end
+  end
+
+  defp insert_refresh_token(raw, client_id, user_id, api_token_id, scopes) do
+    Repo.insert!(%RefreshToken{
+      token_hash: Accounts.hash_token(raw),
+      scopes: scopes,
+      expires_at: expires_in(@refresh_ttl_seconds),
+      client_id: client_id,
+      user_id: user_id,
+      api_token_id: api_token_id
+    })
+  end
+
+  defp token_response(access, refresh, scopes) do
+    %{
+      access_token: access,
+      token_type: "Bearer",
+      expires_in: @access_ttl_seconds,
+      refresh_token: refresh,
+      scope: Enum.join(scopes, " ")
+    }
   end
 
   ## Revogação (RFC 7009)
 
   @doc "Revoga um access ou refresh token. Sempre `:ok`, como manda a RFC."
   def revoke("quiz_" <> _ = access_token) do
-    # O refresh token associado cai junto (FK com on_delete: :delete_all).
+    # O refresh token do grant cai junto (FK com on_delete: :delete_all).
     Repo.delete_all(
       from(t in "api_tokens", where: t.token_hash == ^Accounts.hash_token(access_token))
     )
@@ -302,12 +409,10 @@ defmodule QuizProject.OAuth do
         select: r.api_token_id
       )
 
-    case Repo.delete_all(query) do
-      {1, [api_token_id]} -> delete_api_token(api_token_id)
-      _ -> :ok
+    case Repo.one(query) do
+      nil -> :ok
+      api_token_id -> delete_api_token(api_token_id)
     end
-
-    :ok
   end
 
   def revoke(_token), do: :ok
@@ -317,7 +422,37 @@ defmodule QuizProject.OAuth do
     :ok
   end
 
-  ## Utilidades
+  ## Limpeza e utilidades
+
+  # Roda a cada registro/autorização. As tabelas são pequenas e o custo é
+  # desprezível perto de manter um job só para isso.
+  defp purge_stale do
+    now = DateTime.utc_now()
+    used_cutoff = DateTime.add(now, -@used_refresh_retention_seconds, :second)
+    client_cutoff = DateTime.add(now, -@unused_client_retention_seconds, :second)
+
+    Repo.delete_all(from(c in AuthCode, where: c.expires_at < ^now))
+
+    Repo.delete_all(
+      from(r in RefreshToken, where: r.expires_at < ^now or r.used_at < ^used_cutoff)
+    )
+
+    Repo.delete_all(
+      from(c in Client,
+        as: :client,
+        where: c.inserted_at < ^client_cutoff,
+        where:
+          not exists(
+            from(r in RefreshToken,
+              where: r.client_id == parent_as(:client).id,
+              select: 1
+            )
+          )
+      )
+    )
+
+    :ok
+  end
 
   defp random_secret(prefix) do
     prefix <> (:crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false))

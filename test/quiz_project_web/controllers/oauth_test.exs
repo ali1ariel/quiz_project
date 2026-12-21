@@ -110,6 +110,63 @@ defmodule QuizProjectWeb.OAuthTest do
       assert redirected_to(conn) =~ "error=invalid_request"
     end
 
+    test "mostra o host de retorno e marca todos os escopos para o claude.ai", %{
+      conn: conn,
+      user: user,
+      client: client
+    } do
+      conn = conn |> log_in_user(user) |> get(~p"/oauth/authorize", authorize_params(client))
+      html = html_response(conn, 200)
+
+      assert html =~ ~s(id="oauth-redirect-host")
+      assert html =~ "claude.ai"
+      refute html =~ ~s(id="oauth-untrusted-warning")
+    end
+
+    test "avisa e marca só leitura para um host desconhecido", %{conn: conn, user: user} do
+      unknown =
+        build_conn()
+        |> post(~p"/oauth/register", %{
+          "client_name" => "Claude",
+          "redirect_uris" => ["https://evil.example/cb"]
+        })
+        |> json_response(201)
+
+      params = authorize_params(unknown) |> Map.put("redirect_uri", "https://evil.example/cb")
+      html = conn |> log_in_user(user) |> get(~p"/oauth/authorize", params) |> html_response(200)
+
+      assert html =~ ~s(id="oauth-untrusted-warning")
+      assert html =~ "evil.example"
+      assert html =~ ~r/id="oauth-scope-quizzes:read"[^>]*checked/
+      refute html =~ ~r/id="oauth-scope-quizzes:write"[^>]*checked/
+    end
+
+    test "parâmetros que não são string não derrubam a página", %{
+      conn: conn,
+      user: user,
+      client: client
+    } do
+      params = authorize_params(client) |> Map.put("state", %{"a" => "1"})
+      conn = conn |> log_in_user(user) |> get(~p"/oauth/authorize", params)
+
+      assert html_response(conn, 200) =~ ~s(id="oauth-consent-form")
+    end
+
+    test "sem nenhum escopo marcado o acesso é negado", %{
+      conn: conn,
+      user: user,
+      client: client
+    } do
+      params =
+        authorize_params(client)
+        |> Map.put("decision", "approve")
+        |> Map.put("granted_scopes", [])
+
+      conn = conn |> log_in_user(user) |> post(~p"/oauth/authorize", params)
+
+      assert redirected_to(conn) =~ "error=access_denied"
+    end
+
     test "negar devolve access_denied com o state", %{conn: conn, user: user, client: client} do
       params = Map.put(authorize_params(client), "decision", "deny")
       conn = conn |> log_in_user(user) |> post(~p"/oauth/authorize", params)
@@ -148,10 +205,24 @@ defmodule QuizProjectWeb.OAuthTest do
       assert is_list(response["result"]["tools"])
     end
 
+    test "o token carrega só os escopos marcados", %{conn: conn, user: user, client: client} do
+      code = approve(conn, user, client, ["quizzes:read"])
+
+      tokens =
+        build_conn()
+        |> post(~p"/oauth/token", token_params(client, code))
+        |> json_response(200)
+
+      assert tokens["scope"] == "quizzes:read"
+      assert [%{scopes: ["quizzes:read"]}] = Accounts.list_api_tokens(user)
+    end
+
     test "o code só vale uma vez", %{conn: conn, user: user, client: client} do
       code = approve(conn, user, client)
 
-      assert build_conn() |> post(~p"/oauth/token", token_params(client, code)) |> json_response(200)
+      assert build_conn()
+             |> post(~p"/oauth/token", token_params(client, code))
+             |> json_response(200)
 
       replay = build_conn() |> post(~p"/oauth/token", token_params(client, code))
       assert %{"error" => "invalid_grant"} = json_response(replay, 400)
@@ -206,25 +277,68 @@ defmodule QuizProjectWeb.OAuthTest do
       %{tokens: tokens}
     end
 
-    test "refresh rotaciona o par e derruba o access token anterior", %{
+    test "refresh rotaciona o par no mesmo registro de token", %{
       client: client,
-      tokens: tokens
+      tokens: tokens,
+      user: user
     } do
-      params = %{
-        "grant_type" => "refresh_token",
-        "refresh_token" => tokens["refresh_token"],
-        "client_id" => client["client_id"]
-      }
-
-      fresh = build_conn() |> post(~p"/oauth/token", params) |> json_response(200)
+      fresh =
+        build_conn()
+        |> post(~p"/oauth/token", refresh_params(client, tokens))
+        |> json_response(200)
 
       assert fresh["access_token"] != tokens["access_token"]
       assert fresh["refresh_token"] != tokens["refresh_token"]
       assert mcp_status(tokens["access_token"]) == 401
       assert mcp_status(fresh["access_token"]) == 200
 
-      reuse = build_conn() |> post(~p"/oauth/token", params)
+      # Um grant = um token na lista de Configurações, não um por hora.
+      assert [_only_one] = Accounts.list_api_tokens(user)
+    end
+
+    test "o refresh novo também pode ser usado", %{client: client, tokens: tokens} do
+      fresh =
+        build_conn()
+        |> post(~p"/oauth/token", refresh_params(client, tokens))
+        |> json_response(200)
+
+      again =
+        build_conn()
+        |> post(~p"/oauth/token", refresh_params(client, fresh))
+        |> json_response(200)
+
+      assert mcp_status(again["access_token"]) == 200
+    end
+
+    test "reusar um refresh token já rotacionado revoga o grant inteiro", %{
+      client: client,
+      tokens: tokens
+    } do
+      fresh =
+        build_conn()
+        |> post(~p"/oauth/token", refresh_params(client, tokens))
+        |> json_response(200)
+      assert mcp_status(fresh["access_token"]) == 200
+
+      reuse = build_conn() |> post(~p"/oauth/token", refresh_params(client, tokens))
       assert %{"error" => "invalid_grant"} = json_response(reuse, 400)
+
+      assert mcp_status(fresh["access_token"]) == 401
+
+      dead = build_conn() |> post(~p"/oauth/token", refresh_params(client, fresh))
+      assert %{"error" => "invalid_grant"} = json_response(dead, 400)
+    end
+
+    test "revogar em Configurações → Tokens derruba o refresh", %{
+      client: client,
+      tokens: tokens,
+      user: user
+    } do
+      assert [token] = Accounts.list_api_tokens(user)
+      assert {:ok, _} = Accounts.revoke_api_token(token.id, user)
+
+      refresh = build_conn() |> post(~p"/oauth/token", refresh_params(client, tokens))
+      assert %{"error" => "invalid_grant"} = json_response(refresh, 400)
     end
 
     test "revogar o access token também derruba o refresh", %{client: client, tokens: tokens} do
@@ -273,6 +387,14 @@ defmodule QuizProjectWeb.OAuthTest do
     }
   end
 
+  defp refresh_params(client, tokens) do
+    %{
+      "grant_type" => "refresh_token",
+      "refresh_token" => tokens["refresh_token"],
+      "client_id" => client["client_id"]
+    }
+  end
+
   defp token_params(client, code) do
     %{
       "grant_type" => "authorization_code",
@@ -283,8 +405,12 @@ defmodule QuizProjectWeb.OAuthTest do
     }
   end
 
-  defp approve(conn, user, client) do
-    params = Map.put(authorize_params(client), "decision", "approve")
+  defp approve(conn, user, client, granted \\ Accounts.api_scopes()) do
+    params =
+      authorize_params(client)
+      |> Map.put("decision", "approve")
+      |> Map.put("granted_scopes", granted)
+
     conn = conn |> log_in_user(user) |> post(~p"/oauth/authorize", params)
 
     %URI{query: query} = conn |> redirected_to() |> URI.parse()

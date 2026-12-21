@@ -45,6 +45,10 @@ defmodule QuizProject.Repo.Migrations.CreateOauth do
       add :scopes, {:array, :text}, null: false
       add :expires_at, :utc_datetime_usec, null: false
 
+      # Preenchido na rotação. Um refresh token já usado que reaparece indica
+      # vazamento: o grant inteiro é revogado.
+      add :used_at, :utc_datetime_usec
+
       add :inserted_at, :utc_datetime_usec,
         null: false,
         default: fragment("(now() AT TIME ZONE 'utc')")

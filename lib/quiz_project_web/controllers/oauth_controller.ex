@@ -10,7 +10,9 @@ defmodule QuizProjectWeb.OAuthController do
 
   alias QuizProject.OAuth
 
-  @authorize_fields ~w(response_type client_id redirect_uri code_challenge code_challenge_method state scope)
+  @authorize_fields ~w(
+    response_type client_id redirect_uri code_challenge code_challenge_method state scope
+  )
 
   ## POST /oauth/register
 
@@ -18,6 +20,7 @@ defmodule QuizProjectWeb.OAuthController do
     case OAuth.register_client(params) do
       {:ok, client} ->
         conn
+        |> no_store()
         |> put_status(:created)
         |> json(%{
           client_id: client.id,
@@ -36,6 +39,14 @@ defmodule QuizProjectWeb.OAuthController do
           "redirect_uris deve listar de 1 a 10 URIs https (ou http em localhost)."
         )
 
+      {:error, :rate_limited} ->
+        oauth_error(
+          conn,
+          :too_many_requests,
+          "temporarily_unavailable",
+          "Muitos registros recentes. Tente novamente em alguns minutos."
+        )
+
       {:error, _reason} ->
         oauth_error(conn, :bad_request, "invalid_client_metadata", "Não foi possível registrar.")
     end
@@ -43,12 +54,17 @@ defmodule QuizProjectWeb.OAuthController do
 
   ## GET /oauth/authorize
 
-  def authorize(conn, params) do
+  def authorize(conn, raw_params) do
+    params = clean_params(raw_params)
+
     case OAuth.validate_authorization_request(params) do
       {:ok, request} ->
         render(conn, :consent,
           request: request,
           fields: Map.take(params, @authorize_fields),
+          redirect_host: URI.parse(request.redirect_uri).host,
+          trusted: OAuth.trusted_redirect?(request.redirect_uri),
+          preselected: OAuth.default_scopes(request),
           page_title: "Autorizar acesso - Quizzes"
         )
 
@@ -62,18 +78,28 @@ defmodule QuizProjectWeb.OAuthController do
 
   ## POST /oauth/authorize
 
-  def decide(conn, params) do
+  def decide(conn, raw_params) do
+    params = clean_params(raw_params)
+
     case OAuth.validate_authorization_request(params) do
       {:ok, request} ->
-        if params["decision"] == "approve" do
-          code = OAuth.create_authorization_code(conn.assigns.current_user, request)
-          redirect_with(conn, request.redirect_uri, code: code, state: request.state)
-        else
-          redirect_with(conn, request.redirect_uri,
-            error: "access_denied",
-            error_description: "O usuário negou o acesso.",
-            state: request.state
-          )
+        granted = OAuth.grant_scopes(request, raw_params["granted_scopes"])
+
+        cond do
+          params["decision"] != "approve" ->
+            deny(conn, request, "O usuário negou o acesso.")
+
+          granted == [] ->
+            deny(conn, request, "Nenhuma permissão foi concedida.")
+
+          true ->
+            code =
+              OAuth.create_authorization_code(
+                conn.assigns.current_user,
+                %{request | scopes: granted}
+              )
+
+            redirect_with(conn, request.redirect_uri, code: code, state: request.state)
         end
 
       {:error, {:redirect, uri, state, error, description}} ->
@@ -82,6 +108,14 @@ defmodule QuizProjectWeb.OAuthController do
       {:error, reason} ->
         render_request_error(conn, reason)
     end
+  end
+
+  defp deny(conn, request, description) do
+    redirect_with(conn, request.redirect_uri,
+      error: "access_denied",
+      error_description: description,
+      state: request.state
+    )
   end
 
   ## POST /oauth/token
@@ -114,7 +148,12 @@ defmodule QuizProjectWeb.OAuthController do
   end
 
   defp respond_token(conn, {:error, _reason}) do
-    oauth_error(conn, :bad_request, "invalid_grant", "Código ou refresh token inválido ou expirado.")
+    oauth_error(
+      conn,
+      :bad_request,
+      "invalid_grant",
+      "Código ou refresh token inválido ou expirado."
+    )
   end
 
   ## POST /oauth/revoke
@@ -128,6 +167,14 @@ defmodule QuizProjectWeb.OAuthController do
   end
 
   ## Helpers
+
+  # Só strings passam: `state[a]=1` ou `scope[]=x` viram "ausente" em vez de
+  # estourar mais adiante (HEEx, URI.encode_query).
+  defp clean_params(params) do
+    params
+    |> Map.take(["decision" | @authorize_fields])
+    |> Map.filter(fn {_key, value} -> is_binary(value) end)
+  end
 
   defp render_request_error(conn, reason) do
     message =
