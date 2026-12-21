@@ -90,6 +90,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
   @impl true
   def handle_event("play", _params, socket), do: command(socket, &Clocks.play/1)
   def handle_event("pause", _params, socket), do: command(socket, &Clocks.pause/1)
+  def handle_event("conclude", _params, socket), do: command(socket, &Clocks.conclude/1)
 
   def handle_event("reset", _params, socket) do
     socket = assign(socket, queue_open?: false)
@@ -211,16 +212,26 @@ defmodule QuizProjectWeb.PlansLive.Run do
               {@plan.name}
             </.link>
           </div>
-          <button
-            :if={@status in [:running, :paused]}
-            id="run-reset"
-            type="button"
-            phx-click="reset"
-            data-confirm="Encerrar a execução e voltar ao início?"
-            class="inline-flex h-11 items-center rounded-xl border border-base-300 px-5 text-sm font-semibold transition hover:border-primary hover:text-primary"
-          >
-            Encerrar execução
-          </button>
+          <div :if={@status in [:running, :paused]} class="flex flex-wrap items-center gap-2">
+            <button
+              id="run-conclude"
+              type="button"
+              phx-click="conclude"
+              data-confirm="Concluir o plano agora? Ele fica registrado como concluído antes do fim."
+              class="inline-flex h-11 items-center rounded-xl bg-success/15 px-5 text-sm font-semibold text-success transition hover:bg-success/25"
+            >
+              Concluir plano
+            </button>
+            <button
+              id="run-reset"
+              type="button"
+              phx-click="reset"
+              data-confirm="Encerrar a execução e voltar ao início?"
+              class="inline-flex h-11 items-center rounded-xl border border-base-300 px-5 text-sm font-semibold transition hover:border-primary hover:text-primary"
+            >
+              Encerrar execução
+            </button>
+          </div>
         </div>
 
         <%= cond do %>
@@ -550,6 +561,13 @@ defmodule QuizProjectWeb.PlansLive.Run do
         <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Plano concluído</h1>
         <p class="mt-2 opacity-70">{@plan.name}</p>
       </div>
+      <p
+        :if={@finished_run && @finished_run.session.outcome == :concluded}
+        id="run-done-early"
+        class="rounded-full bg-info/15 px-4 py-1.5 text-sm font-semibold text-info"
+      >
+        Concluído antes do fim · {short(@finished_run.session.elapsed_ms)} de {short(@total_ms)}
+      </p>
       <dl id="run-done-stats" class="grid w-full grid-cols-3 gap-3">
         <div class="rounded-2xl bg-base-200 p-4 text-left">
           <dd class="font-mono text-2xl font-semibold tabular-nums sm:text-3xl">

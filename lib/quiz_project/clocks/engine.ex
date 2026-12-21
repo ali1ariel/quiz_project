@@ -119,6 +119,23 @@ defmodule QuizProject.Clocks.Engine do
 
   def seek(_clock, _elapsed_ms, _now), do: {:error, :not_active}
 
+  @doc """
+  Conclui um contador ativo (`running` ou `paused`) mesmo antes do fim: vira
+  `finished` guardando o decorrido real em `accumulated_ms`. É o que distingue
+  uma conclusão antecipada de um countdown que venceu (esse sempre fecha com
+  `accumulated_ms == duration_ms`). Countdown já vencido conclui normalmente.
+  """
+  @spec conclude(clock(), DateTime.t()) :: {:ok, transition()} | {:error, atom()}
+  def conclude(%{status: status} = clock, now) when status in [:running, :paused] do
+    if expired?(clock, now) do
+      finish_transition(clock)
+    else
+      {:ok, %{status: :finished, accumulated_ms: elapsed_ms(clock, now), running_since: nil}}
+    end
+  end
+
+  def conclude(_clock, _now), do: {:error, :not_active}
+
   @doc "Reset: volta a `idle` com acumulado zerado, de qualquer estado."
   @spec reset(clock(), DateTime.t()) :: {:ok, transition()}
   def reset(_clock, _now) do

@@ -95,6 +95,44 @@ defmodule QuizProject.Clocks.HistoryTest do
     end
   end
 
+  describe "concluir antes do fim" do
+    test "fecha como concluído com o decorrido real" do
+      clock = clock()
+      {:ok, _} = Clocks.play(clock.id, now: @now)
+      {:ok, snapshot} = Clocks.conclude(clock.id, now: at(4))
+
+      assert snapshot.status == :finished
+      assert [session] = Clocks.list_sessions(@owner)
+      assert session.outcome == :concluded
+      assert session.ended_at == at(4)
+      assert session.elapsed_ms == 4_000
+    end
+
+    test "pausado usa o acumulado, não o relógio" do
+      clock = clock()
+      {:ok, _} = Clocks.play(clock.id, now: @now)
+      {:ok, _} = Clocks.pause(clock.id, now: at(3))
+      {:ok, _} = Clocks.conclude(clock.id, now: at(60))
+
+      assert [%{outcome: :concluded, elapsed_ms: 3_000}] = Clocks.list_sessions(@owner)
+    end
+
+    test "countdown que vence sozinho continua sendo concluído normal" do
+      clock = clock()
+      {:ok, _} = Clocks.play(clock.id, now: @now)
+      {:ok, _} = Clocks.conclude(clock.id, now: at(20))
+
+      assert [%{outcome: :completed, elapsed_ms: 10_000}] = Clocks.list_sessions(@owner)
+    end
+
+    test "sem execução em andamento não há o que concluir" do
+      clock = clock()
+
+      assert {:error, :not_active} = Clocks.conclude(clock.id, now: @now)
+      assert Clocks.list_sessions(@owner) == []
+    end
+  end
+
   describe "parar" do
     test "reset de um contador rodando fecha como parado com o decorrido" do
       clock = clock()

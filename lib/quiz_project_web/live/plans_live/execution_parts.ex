@@ -57,8 +57,9 @@ defmodule QuizProjectWeb.PlansLive.ExecutionParts do
   @doc "O que a execução fez, para a linha da lista: `11:30 de 12:00`."
   def main_label(%{session: %{outcome: :in_progress}}), do: "Sem fim registrado"
 
-  def main_label(%{session: %{outcome: :stopped} = session}),
-    do: "Em #{clock(session.elapsed_ms)} de #{clock(session.planned_ms)}"
+  def main_label(%{session: %{outcome: outcome} = session})
+      when outcome in [:stopped, :concluded],
+      do: "Em #{clock(session.elapsed_ms)} de #{clock(session.planned_ms)}"
 
   def main_label(%{session: session, report: report}),
     do: "#{clock(report.active_ms)} de #{clock(session.planned_ms)}"
@@ -82,10 +83,12 @@ defmodule QuizProjectWeb.PlansLive.ExecutionParts do
   end
 
   defp chip_class(:completed), do: "bg-success/15 text-success"
+  defp chip_class(:concluded), do: "bg-info/15 text-info"
   defp chip_class(:stopped), do: "bg-base-300"
   defp chip_class(:in_progress), do: "bg-warning/25"
 
   defp chip_label(:completed), do: "Concluído"
+  defp chip_label(:concluded), do: "Concluído antes do fim"
   defp chip_label(:stopped), do: "Parado"
   defp chip_label(:in_progress), do: "Ainda não concluído"
 

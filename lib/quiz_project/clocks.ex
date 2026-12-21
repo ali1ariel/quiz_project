@@ -83,6 +83,14 @@ defmodule QuizProject.Clocks do
     transition(id, opts, &Engine.seek(&1, elapsed_ms, &2))
   end
 
+  @doc """
+  Conclui o contador agora, mesmo antes do fim: fecha a sessão como
+  `:concluded` com o decorrido real. Só vale em `running` ou `paused`.
+  """
+  def conclude(id, opts \\ []) do
+    transition(id, opts, &Engine.conclude/2)
+  end
+
   @doc "Reset: volta a `idle` com acumulado zerado."
   def reset(id, opts \\ []) do
     transition(id, opts, &Engine.reset/2)

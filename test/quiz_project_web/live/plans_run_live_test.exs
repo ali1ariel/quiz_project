@@ -192,4 +192,50 @@ defmodule QuizProjectWeb.PlansRunLiveTest do
 
     assert has_element?(view, "#run-live[data-step-index='2']")
   end
+
+  describe "concluir antes do fim" do
+    test "o botão só aparece com a execução em andamento", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, run_path(plan))
+
+      refute has_element?(view, "#run-conclude")
+
+      view |> element("#run-start") |> render_click()
+      assert has_element?(view, "#run-conclude")
+    end
+
+    test "conclui o plano incompleto, registra e mostra que foi antes do fim", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, run_path(plan))
+
+      view |> element("#run-start") |> render_click()
+      view |> element("#run-conclude") |> render_click()
+
+      assert has_element?(view, "#run-done")
+      assert has_element?(view, "#run-done-early")
+      refute has_element?(view, "#run-conclude")
+
+      assert [%{outcome: :concluded, plan_id: plan_id}] =
+               Clocks.list_sessions(Run.owner_key(plan))
+
+      assert plan_id == plan.id
+    end
+
+    test "execução concluída antes do fim aparece no histórico do plano", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, run_path(plan))
+      view |> element("#run-start") |> render_click()
+      view |> element("#run-conclude") |> render_click()
+
+      {:ok, history, _html} = live(conn, ~p"/plans/#{plan.id}/history")
+
+      assert has_element?(history, "span", "Concluído antes do fim")
+    end
+  end
 end

@@ -1,8 +1,9 @@
 defmodule QuizProject.Clocks.Session do
   @moduledoc """
   Uma execução de um contador: abre no primeiro play a partir de `idle` e
-  fecha quando o contador termina (`:completed`) ou é zerado (`:stopped`).
-  Fica `:in_progress` enquanto nenhuma das duas coisas acontece.
+  fecha quando o contador termina (`:completed`), é concluído antes do fim
+  (`:concluded`, com o decorrido real em `elapsed_ms`) ou é zerado
+  (`:stopped`). Fica `:in_progress` enquanto nenhuma dessas coisas acontece.
 
   Append-only e sem limite de retenção. `name`, `color` e `mode` são cópias do
   contador na hora do play: configurar o contador depois não reescreve o passado.
@@ -92,7 +93,7 @@ defmodule QuizProject.Clocks.Session do
     attribute :outcome, :atom do
       allow_nil? false
       default :in_progress
-      constraints one_of: ~w(in_progress completed stopped)a
+      constraints one_of: ~w(in_progress completed concluded stopped)a
     end
 
     timestamps()
