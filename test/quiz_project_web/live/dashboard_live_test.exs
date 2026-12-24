@@ -23,6 +23,7 @@ defmodule QuizProjectWeb.DashboardLiveTest do
     assert has_element?(view, "#skin-select option[value=sobrio]")
     assert has_element?(view, "#skin-select option[value=aurora]")
     assert has_element?(view, "#skin-select option[value=classico]")
+    assert has_element?(view, "#skin-select option[value=neutro]")
     refute has_element?(view, "#skin-select option[value=tatil]")
   end
 

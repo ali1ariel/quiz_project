@@ -95,6 +95,15 @@ defmodule QuizProject.Priorities do
     end
   end
 
+  @doc "Mostra ou oculta a categoria na lista de Prioridades (não apaga nada)."
+  def set_category_hidden(category, hidden?, actor) when is_boolean(hidden?) do
+    with :ok <- authorize_owner(category, actor) do
+      category
+      |> Ash.Changeset.for_update(:set_hidden, %{hidden: hidden?}, authorize?: false)
+      |> Ash.update()
+    end
+  end
+
   def reposition_category(category, position, actor) do
     with :ok <- authorize_owner(category, actor) do
       category

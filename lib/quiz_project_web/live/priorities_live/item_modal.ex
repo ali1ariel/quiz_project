@@ -33,6 +33,10 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
       |> assign_new(:new_activity_type, fn -> "tarefa" end)
       |> assign_new(:new_activity_frequency, fn -> "daily" end)
       |> assign_new(:new_activity_expanded?, fn -> false end)
+      |> assign_new(:new_activity_notes, fn -> "" end)
+      |> assign_new(:expanded_activity_id, fn -> nil end)
+      |> assign_new(:snoozing_activity_id, fn -> nil end)
+      |> assign_new(:confirm, fn -> nil end)
       |> assign_new(:books, fn -> AdaptiveStudy.list_books(assigns.current_user) end)
       |> assign_new(:quizzes, fn -> Quizzes.list_created(assigns.current_user) end)
       |> assign_new(:point_defaults, fn -> Priorities.get_point_defaults(assigns.current_user) end)
@@ -64,6 +68,32 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
   end
 
   @impl true
+  def handle_event("ask_archive", _params, socket) do
+    if socket.assigns.item.archived_at do
+      # Reativar não destrói nada, então não pede confirmação.
+      handle_event("toggle_archive", %{}, socket)
+    else
+      {:noreply, assign(socket, confirm: :archive)}
+    end
+  end
+
+  @impl true
+  def handle_event("ask_delete", _params, socket) do
+    {:noreply, assign(socket, confirm: :delete)}
+  end
+
+  @impl true
+  def handle_event("cancel_confirm", _params, socket) do
+    {:noreply, assign(socket, confirm: nil)}
+  end
+
+  @impl true
+  def handle_event("toggle_activity_expanded", %{"id" => id}, socket) do
+    expanded = if socket.assigns.expanded_activity_id == id, do: nil, else: id
+    {:noreply, assign(socket, expanded_activity_id: expanded, snoozing_activity_id: nil)}
+  end
+
+  @impl true
   def handle_event("delete_item", _params, socket) do
     item = socket.assigns.item
     user = socket.assigns.current_user
@@ -71,10 +101,11 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
     case Priorities.delete_item(item, user) do
       {:ok, _} ->
         send(self(), {:priorities_item_deleted, item.id})
-        {:noreply, socket}
+        {:noreply, assign(socket, confirm: nil)}
 
       _ ->
-        {:noreply, notify_flash(socket, :error, "Não foi possível excluir.")}
+        {:noreply,
+         socket |> assign(confirm: nil) |> notify_flash(:error, "Não foi possível excluir.")}
     end
   end
 
@@ -87,6 +118,8 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
       if item.archived_at,
         do: Priorities.unarchive_item(item, user),
         else: Priorities.archive_item(item, user)
+
+    socket = assign(socket, confirm: nil)
 
     case result do
       {:ok, _} -> {:noreply, load_item(socket, item.id)}
@@ -360,6 +393,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
     {:noreply,
      assign(socket,
        new_activity_title: Map.get(params, "title", ""),
+       new_activity_notes: Map.get(params, "notes", ""),
        new_activity_type: Map.get(params, "type", "tarefa"),
        new_activity_frequency: Map.get(params, "frequency", "daily")
      )}
@@ -392,6 +426,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
              |> notify_flash(:info, "Hábito criado — acompanhe na Tela do Dia, não aqui.")
              |> assign(
                new_activity_title: "",
+               new_activity_notes: "",
                new_activity_type: "tarefa",
                new_activity_frequency: "daily",
                new_activity_expanded?: false
@@ -422,6 +457,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
              |> notify_flash(:info, flash)
              |> assign(
                new_activity_title: "",
+               new_activity_notes: "",
                new_activity_type: "tarefa",
                new_activity_expanded?: false
              )
@@ -448,6 +484,30 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
   @impl true
   def handle_event("reopen_item_activity", %{"id" => id}, socket),
     do: {:noreply, resolve_activity(socket, id, &Priorities.reopen_activity/2)}
+
+  @impl true
+  def handle_event("toggle_snooze_form", %{"id" => id}, socket) do
+    snoozing = if socket.assigns.snoozing_activity_id == id, do: nil, else: id
+    {:noreply, assign(socket, snoozing_activity_id: snoozing)}
+  end
+
+  @impl true
+  def handle_event("snooze_item_activity", %{"id" => id, "until" => until}, socket) do
+    activity = Enum.find(socket.assigns.activities, &(&1.id == id))
+    user = socket.assigns.current_user
+
+    with %{kind: kind} when kind != :evento <- activity,
+         {:ok, date} <- Date.from_iso8601(until),
+         {:ok, _} <- Priorities.snooze_activity(activity, date, user) do
+      {:noreply,
+       socket
+       |> notify_flash(:info, "Adiada até #{Calendar.strftime(date, "%d/%m/%Y")}.")
+       |> assign(snoozing_activity_id: nil)
+       |> load_item(socket.assigns.item.id)}
+    else
+      _ -> {:noreply, notify_flash(socket, :error, "Escolha uma data depois de hoje.")}
+    end
+  end
 
   @impl true
   def handle_event("cancel_item_activity_snooze", %{"id" => id}, socket),
@@ -498,13 +558,6 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
       activities: Priorities.list_activities_for_item(item.id, user),
       item_logs: Priorities.list_item_logs(item.id)
     )
-  end
-
-  # `Clock`/`inserted_at` gravam em UTC — mesmo deslocamento fixo de
-  # Brasília (ver `QuizProject.Priorities.Clock`) só pra exibir a hora.
-  # Mostra a data também: o histórico cruza vários dias.
-  defp local_datetime(datetime) do
-    datetime |> DateTime.add(-3, :hour) |> Calendar.strftime("%d/%m %H:%M:%S")
   end
 
   defp parse_int(nil), do: nil
@@ -628,10 +681,15 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
 
   @impl true
   def render(assigns) do
+    assigns =
+      assigns
+      |> assign(:groups, activity_groups(assigns.activities))
+      |> assign(:log_days, log_days(assigns.item_logs))
+
     ~H"""
     <div id={@id}>
       <div :if={@standalone} class="mx-auto max-w-3xl space-y-6">
-        <.item_header item={@item} myself={@myself} />
+        <.item_hero item={@item} progress={@progress} />
         <.item_tabs
           myself={@myself}
           active_tab={@active_tab}
@@ -652,76 +710,249 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
           quizzes={@quizzes}
           active_tab={@active_tab}
           activities={@activities}
+          groups={@groups}
+          expanded_activity_id={@expanded_activity_id}
+          snoozing_activity_id={@snoozing_activity_id}
           new_activity_title={@new_activity_title}
+          new_activity_notes={@new_activity_notes}
           new_activity_type={@new_activity_type}
           new_activity_frequency={@new_activity_frequency}
           new_activity_expanded?={@new_activity_expanded?}
           item_logs={@item_logs}
+          log_days={@log_days}
           point_defaults={@point_defaults}
+        />
+        <.item_actions
+          item={@item}
+          myself={@myself}
+          class="border-t border-base-300 pt-4"
         />
       </div>
 
       <div
         :if={!@standalone}
-        class="modal modal-open"
-        phx-window-keydown="close_item_modal"
+        class="fixed inset-0 z-[999] flex justify-end"
+        phx-window-keydown={is_nil(@confirm) && "close_item_modal"}
         phx-key="Escape"
       >
-        <div class="modal-box flex max-h-[85vh] max-w-2xl flex-col overflow-hidden rounded-3xl p-0">
-          <div class="shrink-0 space-y-3 border-b border-base-300 px-6 pb-4 pt-6">
-            <.item_header item={@item} myself={@myself}>
-              <:extra_actions>
-                <button
-                  type="button"
-                  phx-click="close_item_modal"
-                  class="btn btn-sm btn-circle btn-ghost"
-                  aria-label="Fechar"
-                >
-                  ✕
-                </button>
-              </:extra_actions>
-            </.item_header>
-            <.item_tabs
-              myself={@myself}
-              active_tab={@active_tab}
-              activities={@activities}
-              item_logs={@item_logs}
-            />
-          </div>
-
-          <div class="flex-1 space-y-6 overflow-y-auto p-6">
-            <.content_body
-              myself={@myself}
-              item={@item}
-              progress={@progress}
-              tasks={@tasks}
-              other_categories={@other_categories}
-              field_definitions={@field_definitions}
-              show_new_field_form?={@show_new_field_form?}
-              new_field_type={@new_field_type}
-              type_form_value={@type_form_value}
-              books={@books}
-              quizzes={@quizzes}
-              active_tab={@active_tab}
-              activities={@activities}
-              new_activity_title={@new_activity_title}
-              new_activity_type={@new_activity_type}
-              new_activity_frequency={@new_activity_frequency}
-              new_activity_expanded?={@new_activity_expanded?}
-              item_logs={@item_logs}
-              point_defaults={@point_defaults}
-            />
-          </div>
-        </div>
-
         <button
           type="button"
           phx-click="close_item_modal"
-          class="modal-backdrop"
+          class="qscrim absolute inset-0 cursor-default bg-black/45"
           aria-label="Fechar"
+          tabindex="-1"
+        ></button>
+
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-label={@item.title}
+          class="qdrawer relative flex h-dvh w-full flex-col bg-base-200 text-base-content shadow-2xl sm:max-w-xl"
         >
-          Fechar
-        </button>
+          <div class="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-base-300 pl-6 pr-3">
+            <p class="flex min-w-0 items-center gap-2 text-sm opacity-70">
+              <span class={[
+                "size-2 shrink-0 rounded-full",
+                elem(Components.category_colors(@item.category_id), 1)
+              ]}></span>
+              <span class="truncate">{@item.category.name}</span>
+            </p>
+            <button
+              type="button"
+              phx-click="close_item_modal"
+              class="grid size-11 shrink-0 place-items-center rounded-xl opacity-70 transition hover:bg-base-100 hover:opacity-100"
+              aria-label="Fechar"
+            >
+              <.icon name="hero-x-mark" class="size-5" />
+            </button>
+          </div>
+
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <div class="space-y-5 px-6 pb-8 pt-6">
+              <.item_hero item={@item} progress={@progress} />
+              <.item_tabs
+                myself={@myself}
+                active_tab={@active_tab}
+                activities={@activities}
+                item_logs={@item_logs}
+              />
+              <.content_body
+                myself={@myself}
+                item={@item}
+                progress={@progress}
+                tasks={@tasks}
+                other_categories={@other_categories}
+                field_definitions={@field_definitions}
+                show_new_field_form?={@show_new_field_form?}
+                new_field_type={@new_field_type}
+                type_form_value={@type_form_value}
+                books={@books}
+                quizzes={@quizzes}
+                active_tab={@active_tab}
+                activities={@activities}
+                groups={@groups}
+                expanded_activity_id={@expanded_activity_id}
+                snoozing_activity_id={@snoozing_activity_id}
+                new_activity_title={@new_activity_title}
+                new_activity_notes={@new_activity_notes}
+                new_activity_type={@new_activity_type}
+                new_activity_frequency={@new_activity_frequency}
+                new_activity_expanded?={@new_activity_expanded?}
+                item_logs={@item_logs}
+                log_days={@log_days}
+                point_defaults={@point_defaults}
+              />
+            </div>
+          </div>
+
+          <div
+            :if={@active_tab == :details}
+            class="shrink-0 border-t border-base-300 bg-base-100/60 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          >
+            <.item_actions item={@item} myself={@myself} />
+          </div>
+        </aside>
+      </div>
+
+      <Components.dialog
+        :if={@confirm == :archive}
+        id="confirm-archive-dialog"
+        title="Arquivar este item?"
+        on_close="cancel_confirm"
+        target={@myself}
+        size="sm"
+      >
+        <p class="text-sm leading-relaxed opacity-80">
+          O progresso fica guardado, mas o item some da lista principal. Você pode reativar
+          depois em Arquivados.
+        </p>
+        <:footer>
+          <button
+            type="button"
+            phx-click="cancel_confirm"
+            phx-target={@myself}
+            class="btn btn-ghost rounded-xl"
+          >
+            Cancelar
+          </button>
+          <button
+            id="confirm-archive-btn"
+            type="button"
+            phx-click="toggle_archive"
+            phx-target={@myself}
+            class="btn btn-primary rounded-xl px-6"
+          >
+            Arquivar
+          </button>
+        </:footer>
+      </Components.dialog>
+
+      <Components.dialog
+        :if={@confirm == :delete}
+        id="confirm-delete-dialog"
+        title="Excluir este item?"
+        on_close="cancel_confirm"
+        target={@myself}
+        size="sm"
+      >
+        <p class="text-sm leading-relaxed opacity-80">
+          O item é apagado definitivamente. Essa ação não pode ser desfeita.
+        </p>
+        <:footer>
+          <button
+            type="button"
+            phx-click="cancel_confirm"
+            phx-target={@myself}
+            class="btn btn-ghost rounded-xl"
+          >
+            Cancelar
+          </button>
+          <button
+            id="confirm-delete-btn"
+            type="button"
+            phx-click="delete_item"
+            phx-target={@myself}
+            class="btn btn-error rounded-xl px-6"
+          >
+            Excluir
+          </button>
+        </:footer>
+      </Components.dialog>
+    </div>
+    """
+  end
+
+  @status_groups [
+    pendente: "Pendentes",
+    concluida: "Concluídas",
+    nao_cumprida: "Não cumpridas",
+    descartada: "Descartadas"
+  ]
+
+  # Agrupa as atividades por status, na ordem de `@status_groups`, pulando
+  # os grupos vazios.
+  defp activity_groups(activities) do
+    for {status, label} <- @status_groups,
+        items = Enum.filter(activities, &(&1.status == status)),
+        items != [],
+        do: {status, label, items}
+  end
+
+  # Agrupa o histórico por dia (no mesmo fuso fixo de `local_time/1`),
+  # preservando a ordem em que os logs já chegam.
+  defp log_days(logs) do
+    today = local_date(DateTime.utc_now())
+
+    logs
+    |> Enum.group_by(&local_date(&1.inserted_at))
+    |> Enum.sort_by(fn {date, _logs} -> date end, {:desc, Date})
+    |> Enum.map(fn {date, day_logs} ->
+      {day_label(date, today), Enum.sort_by(day_logs, & &1.inserted_at, {:desc, DateTime})}
+    end)
+  end
+
+  defp local_date(datetime), do: datetime |> DateTime.add(-3, :hour) |> DateTime.to_date()
+
+  defp day_label(date, today) do
+    cond do
+      date == today -> "Hoje · " <> Calendar.strftime(date, "%d/%m")
+      date == Date.add(today, -1) -> "Ontem · " <> Calendar.strftime(date, "%d/%m")
+      true -> Calendar.strftime(date, "%d/%m/%Y")
+    end
+  end
+
+  defp local_time(datetime) do
+    datetime |> DateTime.add(-3, :hour) |> Calendar.strftime("%H:%M")
+  end
+
+  attr :item, :map, required: true
+  attr :progress, :any, required: true
+
+  defp item_hero(assigns) do
+    percent =
+      case assigns.progress do
+        {:percent, percent} -> percent
+        _ -> nil
+      end
+
+    assigns = assign(assigns, :percent, percent)
+
+    ~H"""
+    <div class="flex items-center gap-4">
+      <Components.progress_ring
+        percent={@percent}
+        size={64}
+        stroke={7}
+        label={if @percent, do: "#{@percent}% concluído", else: "Sem progresso ainda"}
+      />
+      <div class="min-w-0">
+        <h1 class="text-2xl font-bold leading-tight tracking-tight">{@item.title}</h1>
+        <p class="mt-0.5 text-sm opacity-60">
+          {if @percent, do: "#{@percent}% concluído", else: "Sem progresso ainda"} · {Components.item_type_label(
+            @item.item_type
+          )}
+          <span :if={@item.archived_at}> · Arquivado</span>
+        </p>
       </div>
     </div>
     """
@@ -729,43 +960,30 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
 
   attr :item, :map, required: true
   attr :myself, :any, required: true
-  slot :extra_actions
+  attr :class, :any, default: nil
 
-  defp item_header(assigns) do
+  defp item_actions(assigns) do
     ~H"""
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 class="text-xl font-bold tracking-tight">{@item.title}</h1>
-        <p class="text-sm opacity-70">
-          {Components.item_type_label(@item.item_type)} · {@item.category.name}
-        </p>
-      </div>
-      <div class="flex items-center gap-2">
-        <button
-          id="toggle-archive-btn"
-          phx-click="toggle_archive"
-          phx-target={@myself}
-          class="btn btn-soft btn-sm rounded-full"
-          data-confirm={
-            if @item.archived_at,
-              do: nil,
-              else: "Arquivar este item? O progresso fica guardado, mas ele some da lista principal."
-          }
-        >
-          <.icon name="hero-archive-box" class="size-3.5" />
-          {if @item.archived_at, do: "Reativar", else: "Arquivar"}
-        </button>
-        <button
-          id="delete-item-btn"
-          phx-click="delete_item"
-          phx-target={@myself}
-          class="btn btn-soft btn-sm rounded-full text-error"
-          data-confirm="Excluir este item definitivamente? Essa ação não pode ser desfeita."
-        >
-          Excluir
-        </button>
-        {render_slot(@extra_actions)}
-      </div>
+    <div class={["flex items-center gap-1", @class]}>
+      <button
+        id="toggle-archive-btn"
+        type="button"
+        phx-click="ask_archive"
+        phx-target={@myself}
+        class="btn btn-ghost rounded-lg"
+      >
+        <.icon name="hero-archive-box" class="size-4" />
+        {if @item.archived_at, do: "Reativar", else: "Arquivar"}
+      </button>
+      <button
+        id="delete-item-btn"
+        type="button"
+        phx-click="ask_delete"
+        phx-target={@myself}
+        class="btn btn-ghost rounded-lg text-error"
+      >
+        Excluir
+      </button>
     </div>
     """
   end
@@ -776,53 +994,34 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
   attr :item_logs, :list, required: true
 
   defp item_tabs(assigns) do
+    pending = Enum.count(assigns.activities, &(&1.status == :pendente))
+
+    assigns =
+      assign(assigns, :tabs, [
+        {:details, "details", "Detalhes", nil},
+        {:activities, "activities", "Atividades", if(pending > 0, do: pending)},
+        {:historico, "historico", "Histórico", nil}
+      ])
+
     ~H"""
-    <nav class="flex gap-2 text-sm font-semibold">
+    <nav class="flex gap-5 border-b border-base-300 text-sm font-semibold">
       <button
+        :for={{key, value, label, count} <- @tabs}
         type="button"
         phx-click="switch_tab"
-        phx-value-tab="details"
+        phx-value-tab={value}
         phx-target={@myself}
+        aria-current={@active_tab == key && "page"}
         class={[
-          "rounded-full px-4 py-1.5 transition [transform:translateZ(0)]",
-          if(@active_tab == :details,
-            do: "bg-primary text-primary-content shadow-sm",
-            else: "bg-base-200 opacity-70 hover:opacity-100"
+          "-mb-px flex h-11 items-center gap-1.5 border-b-2 transition-colors",
+          if(@active_tab == key,
+            do: "border-primary",
+            else: "border-transparent opacity-60 hover:opacity-100"
           )
         ]}
       >
-        Detalhes
-      </button>
-      <button
-        type="button"
-        phx-click="switch_tab"
-        phx-value-tab="activities"
-        phx-target={@myself}
-        class={[
-          "rounded-full px-4 py-1.5 transition [transform:translateZ(0)]",
-          if(@active_tab == :activities,
-            do: "bg-primary text-primary-content shadow-sm",
-            else: "bg-base-200 opacity-70 hover:opacity-100"
-          )
-        ]}
-      >
-        Atividades
-        <span :if={@activities != []} class="ml-0.5 opacity-70">({length(@activities)})</span>
-      </button>
-      <button
-        type="button"
-        phx-click="switch_tab"
-        phx-value-tab="historico"
-        phx-target={@myself}
-        class={[
-          "rounded-full px-4 py-1.5 transition [transform:translateZ(0)]",
-          if(@active_tab == :historico,
-            do: "bg-primary text-primary-content shadow-sm",
-            else: "bg-base-200 opacity-70 hover:opacity-100"
-          )
-        ]}
-      >
-        Histórico
+        {label}
+        <span :if={count} class="rounded-full bg-base-300 px-1.5 text-xs font-semibold">{count}</span>
       </button>
     </nav>
     """
@@ -841,7 +1040,12 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
   attr :quizzes, :list, required: true
   attr :active_tab, :atom, required: true
   attr :activities, :list, required: true
+  attr :groups, :list, required: true
+  attr :expanded_activity_id, :string, default: nil
+  attr :snoozing_activity_id, :string, default: nil
+  attr :log_days, :list, required: true
   attr :new_activity_title, :string, required: true
+  attr :new_activity_notes, :string, default: ""
   attr :new_activity_type, :string, required: true
   attr :new_activity_frequency, :string, required: true
   attr :new_activity_expanded?, :boolean, required: true
@@ -851,8 +1055,8 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
   defp content_body(assigns) do
     ~H"""
     <div :if={@active_tab == :details} class="space-y-6">
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Progresso</h2>
+      <section class="space-y-3 rounded-2xl bg-base-100 p-4">
+        <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">Progresso</h2>
         <.type_editor
           item={@item}
           progress={@progress}
@@ -862,8 +1066,8 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
         />
       </section>
 
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Detalhes</h2>
+      <section class="space-y-3 border-t border-base-300 pt-5">
+        <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">Detalhes</h2>
         <form id="update-item-form" phx-submit="update_item" phx-target={@myself} class="space-y-3">
           <.input type="text" name="title" label="Título" value={@item.title} required />
           <.input type="textarea" name="notes" label="Notas" value={@item.notes} rows="3" />
@@ -889,13 +1093,13 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
             </div>
           </div>
           <div class="flex justify-end">
-            <button type="submit" class="btn btn-primary btn-sm rounded-full px-5">Salvar</button>
+            <button type="submit" class="btn btn-primary btn-sm rounded-lg px-5">Salvar</button>
           </div>
         </form>
       </section>
 
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Tipo</h2>
+      <section class="space-y-3 border-t border-base-300 pt-5">
+        <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">Tipo</h2>
         <form
           id="change-type-form"
           phx-submit="change_type"
@@ -941,42 +1145,37 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
           />
 
           <div class="flex justify-end">
-            <button type="submit" class="btn btn-primary btn-sm rounded-full px-5">
+            <button type="submit" class="btn btn-primary btn-sm rounded-lg px-5">
               Salvar tipo
             </button>
           </div>
         </form>
       </section>
 
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Tier</h2>
+      <section class="space-y-3 border-t border-base-300 pt-5">
+        <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">Tier</h2>
         <p class="text-xs opacity-60">
           Usado no bloco de prioridades misturadas — vários itens podem dividir o mesmo tier.
         </p>
-        <form id="tier-form" phx-change="set_tier" phx-target={@myself} class="flex flex-wrap gap-4">
-          <label class="flex items-center gap-1.5 text-sm">
-            <input
-              type="radio"
-              name="tier"
-              value=""
-              class="radio radio-sm"
-              checked={is_nil(@item.tier)}
-            /> Sem tier
-          </label>
-          <label :for={t <- ~w(S A B C D)} class="flex items-center gap-1.5 text-sm font-semibold">
+        <form id="tier-form" phx-change="set_tier" phx-target={@myself} class="flex flex-wrap gap-1.5">
+          <label
+            :for={t <- ["" | ~w(S A B C D)]}
+            class="flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-lg bg-base-100 px-3 text-sm font-semibold transition hover:bg-base-300/60 has-checked:bg-primary has-checked:text-primary-content"
+          >
             <input
               type="radio"
               name="tier"
               value={t}
-              class="radio radio-sm"
               checked={to_string(@item.tier) == t}
-            /> {t}
+              class="hidden"
+            />
+            {if t == "", do: "Sem tier", else: t}
           </label>
         </form>
       </section>
 
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Tags</h2>
+      <section class="space-y-3 border-t border-base-300 pt-5">
+        <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">Tags</h2>
         <div class="flex flex-wrap items-center gap-2">
           <span :for={tag <- @item.tags} class="flex items-center gap-1">
             <Components.tag_chip tag={tag} />
@@ -999,14 +1198,16 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
           <div class="fieldset mb-2">
             <label>
               <span class="label mb-1 invisible">Adicionar</span>
-              <button type="submit" class="btn btn-soft btn-sm rounded-full px-4">Adicionar</button>
+              <button type="submit" class="btn btn-soft btn-sm rounded-lg px-4">Adicionar</button>
             </label>
           </div>
         </form>
       </section>
 
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Categorias secundárias</h2>
+      <section class="space-y-3 border-t border-base-300 pt-5">
+        <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">
+          Categorias secundárias
+        </h2>
         <div class="flex flex-wrap items-center gap-2">
           <span
             :for={category <- @item.secondary_categories}
@@ -1046,20 +1247,22 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
           <div class="fieldset mb-2">
             <label>
               <span class="label mb-1 invisible">Adicionar</span>
-              <button type="submit" class="btn btn-soft btn-sm rounded-full px-4">Adicionar</button>
+              <button type="submit" class="btn btn-soft btn-sm rounded-lg px-4">Adicionar</button>
             </label>
           </div>
         </form>
       </section>
 
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
+      <section class="space-y-3 border-t border-base-300 pt-5">
         <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Campos customizados</h2>
+          <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">
+            Campos customizados
+          </h2>
           <button
             id="toggle-new-field-form-btn"
             phx-click="toggle_new_field_form"
             phx-target={@myself}
-            class="btn btn-ghost btn-xs rounded-full"
+            class="btn btn-ghost btn-xs rounded-lg"
           >
             <.icon name="hero-plus" class="size-3" /> Novo campo
           </button>
@@ -1092,7 +1295,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
             placeholder="Ex: baixa, média, alta"
           />
           <div class="flex justify-end">
-            <button type="submit" class="btn btn-primary btn-sm rounded-full px-5">Criar campo</button>
+            <button type="submit" class="btn btn-primary btn-sm rounded-lg px-5">Criar campo</button>
           </div>
         </form>
 
@@ -1117,257 +1320,329 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
           <div class="fieldset mb-2">
             <label>
               <span class="label mb-1 invisible">Salvar</span>
-              <button type="submit" class="btn btn-soft btn-sm rounded-full px-4">Salvar</button>
+              <button type="submit" class="btn btn-soft btn-sm rounded-lg px-4">Salvar</button>
             </label>
           </div>
         </form>
       </section>
     </div>
 
-    <div :if={@active_tab == :activities} class="space-y-4">
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Nova atividade</h2>
-        <p class="text-xs opacity-60">
-          Marcar como hábito cria um hábito à parte (categoria de {@item.title}, não este item) —
-          acompanhe a sequência dele na Tela do Dia, não aqui.
-        </p>
-        <form
-          id="create-item-activity-form"
-          phx-submit="create_item_activity"
-          phx-change="new_activity_form_change"
-          phx-target={@myself}
-          class="space-y-3"
-        >
-          <div class="flex flex-wrap items-end gap-3">
-            <div class="min-w-40 flex-1">
-              <.input
-                type="text"
-                name="title"
-                label="Título"
-                value={@new_activity_title}
-                placeholder="Ex: Ler capítulo 3"
-              />
-            </div>
-            <div class="w-36">
-              <.input
-                type="select"
-                name="type"
-                label="Tipo"
-                value={@new_activity_type}
-                options={[{"Atividade", "tarefa"}, {"Hábito", "habito"}, {"Evento", "evento"}]}
-              />
-            </div>
-            <div class="fieldset mb-2">
-              <label>
-                <span class="label mb-1 invisible">Adicionar</span>
-                <button
-                  type="submit"
-                  class="btn btn-primary btn-sm rounded-full px-4"
-                  phx-disable-with="Adicionando..."
-                >
-                  {cond do
-                    @new_activity_type == "habito" -> "Criar hábito"
-                    @new_activity_type == "evento" -> "Criar evento"
-                    true -> "Adicionar"
-                  end}
-                </button>
-              </label>
-            </div>
-          </div>
+    <div :if={@active_tab == :activities} class="space-y-6">
+      <form
+        id="create-item-activity-form"
+        phx-submit="create_item_activity"
+        phx-change="new_activity_form_change"
+        phx-target={@myself}
+        class="rounded-2xl border border-base-300 p-3.5"
+      >
+        <input
+          type="text"
+          name="title"
+          value={@new_activity_title}
+          placeholder="Nova atividade, ex: Ler capítulo 4"
+          aria-label="Título da atividade"
+          autocomplete="off"
+          class="h-10 w-full bg-transparent text-base font-medium placeholder:opacity-50 focus:outline-none"
+        />
+        <textarea
+          :if={@new_activity_type != "habito"}
+          name="notes"
+          rows="2"
+          placeholder="Descrição (opcional)"
+          aria-label="Descrição da atividade"
+          class="mt-1 w-full resize-none border-t border-base-300/60 bg-transparent pt-2.5 text-sm leading-relaxed placeholder:opacity-50 focus:outline-none"
+        >{@new_activity_notes}</textarea>
 
-          <div :if={@new_activity_type == "evento"} class="rounded-2xl border border-base-300 p-3">
-            <.input
-              type="date"
-              name="event_date"
-              label="Data do evento"
-              value={Date.to_iso8601(Date.utc_today())}
-            />
-            <p class="mt-1 text-xs opacity-60">
-              Vira evento sincronizado com o Google Agenda, se conectado (ver Configurações).
-            </p>
-          </div>
-
-          <div
-            :if={@new_activity_type == "habito"}
-            class="space-y-3 rounded-2xl border border-base-300 p-3"
+        <fieldset class="mt-2 flex flex-wrap gap-1.5">
+          <legend class="sr-only">Tipo</legend>
+          <label
+            :for={
+              {label, value} <- [{"Atividade", "tarefa"}, {"Hábito", "habito"}, {"Evento", "evento"}]
+            }
+            class="flex min-h-9 cursor-pointer items-center rounded-lg bg-base-100 px-3.5 text-sm font-semibold transition hover:bg-base-300/60 has-checked:bg-primary has-checked:text-primary-content"
           >
-            <.input
-              type="select"
-              name="frequency"
-              label="Frequência"
-              value={@new_activity_frequency}
+            <input
+              type="radio"
+              name="type"
+              value={value}
+              checked={@new_activity_type == value}
+              class="hidden"
+            />
+            {label}
+          </label>
+        </fieldset>
+
+        <div :if={@new_activity_type == "evento"} class="mt-3 border-t border-base-300/60 pt-3">
+          <.input
+            type="date"
+            name="event_date"
+            label="Data do evento"
+            value={Date.to_iso8601(Date.utc_today())}
+          />
+          <p class="text-xs opacity-60">
+            Vira evento sincronizado com o Google Agenda, se conectado (ver Configurações).
+          </p>
+        </div>
+
+        <div
+          :if={@new_activity_type == "habito"}
+          class="mt-3 space-y-3 border-t border-base-300/60 pt-3"
+        >
+          <p class="text-xs opacity-60">
+            Cria um hábito à parte (categoria de {@item.title}, não este item) — acompanhe a
+            sequência dele na Tela do Dia, não aqui.
+          </p>
+          <.input
+            type="select"
+            name="frequency"
+            label="Frequência"
+            value={@new_activity_frequency}
+            options={[
+              {"Diário", "daily"},
+              {"Dias da semana", "weekly"},
+              {"Dias do mês", "monthly"}
+            ]}
+          />
+
+          <div :if={@new_activity_frequency == "weekly"} class="fieldset mb-2">
+            <span class="label mb-1">Quais dias</span>
+            <Components.day_toggle_group
+              name="weekdays[]"
+              selected={[]}
               options={[
-                {"Diário", "daily"},
-                {"Dias da semana", "weekly"},
-                {"Dias do mês", "monthly"}
+                {"Segunda", "1"},
+                {"Terça", "2"},
+                {"Quarta", "3"},
+                {"Quinta", "4"},
+                {"Sexta", "5"},
+                {"Sábado", "6"},
+                {"Domingo", "7"}
               ]}
             />
-
-            <div :if={@new_activity_frequency == "weekly"} class="fieldset mb-2">
-              <span class="label mb-1">Quais dias</span>
-              <Components.day_toggle_group
-                name="weekdays[]"
-                selected={[]}
-                options={[
-                  {"Segunda", "1"},
-                  {"Terça", "2"},
-                  {"Quarta", "3"},
-                  {"Quinta", "4"},
-                  {"Sexta", "5"},
-                  {"Sábado", "6"},
-                  {"Domingo", "7"}
-                ]}
-              />
-            </div>
-
-            <div :if={@new_activity_frequency == "monthly"} class="fieldset mb-2">
-              <span class="label mb-1">Quais dias do mês</span>
-              <Components.day_toggle_group
-                name="month_days[]"
-                selected={[]}
-                options={Enum.map(1..31, &{to_string(&1), to_string(&1)})}
-                class="grid grid-cols-6 gap-1.5 sm:grid-cols-7"
-              />
-            </div>
           </div>
 
+          <div :if={@new_activity_frequency == "monthly"} class="fieldset mb-2">
+            <span class="label mb-1">Quais dias do mês</span>
+            <Components.day_toggle_group
+              name="month_days[]"
+              selected={[]}
+              options={Enum.map(1..31, &{to_string(&1), to_string(&1)})}
+              class="grid grid-cols-6 gap-1.5 sm:grid-cols-7"
+            />
+          </div>
+        </div>
+
+        <div
+          :if={@new_activity_expanded?}
+          class="mt-3 flex flex-wrap items-end gap-3 border-t border-base-300/60 pt-3"
+        >
+          <div :if={@new_activity_type != "habito"} class="w-40">
+            <.input type="date" name="max_deadline" label="Prazo máximo" value="" />
+          </div>
+          <div class="w-28">
+            <.input
+              type="number"
+              name="store_points"
+              label="Pontos"
+              value={new_activity_points_default(@new_activity_type, @item, @point_defaults)}
+              min="0"
+            />
+          </div>
+        </div>
+
+        <div class="mt-3 flex items-center justify-between gap-2">
           <button
             type="button"
             phx-click="toggle_new_activity_expanded"
             phx-target={@myself}
-            class="flex items-center gap-1 text-xs font-semibold opacity-60 hover:opacity-100"
+            class="flex min-h-11 items-center gap-1 text-sm font-medium opacity-70 hover:opacity-100"
           >
             <.icon
               name="hero-chevron-right"
-              class={[
-                "size-3.5 transition-transform",
-                @new_activity_expanded? && "rotate-90"
-              ]}
+              class={["size-3.5 transition-transform", @new_activity_expanded? && "rotate-90"]}
             /> Mais opções
           </button>
+          <button
+            type="submit"
+            class="btn btn-primary rounded-lg px-5"
+            phx-disable-with="Adicionando..."
+          >
+            {cond do
+              @new_activity_type == "habito" -> "Criar hábito"
+              @new_activity_type == "evento" -> "Criar evento"
+              true -> "Adicionar"
+            end}
+          </button>
+        </div>
+      </form>
 
+      <p :if={@groups == []} class="text-sm opacity-60">Nenhuma atividade ainda.</p>
+
+      <section :for={{status, label, items} <- @groups} id={"activities-#{status}"} class="space-y-1">
+        <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">
+          {label} · {length(items)}
+        </h2>
+        <div class="divide-y divide-base-300/50">
           <div
-            :if={@new_activity_expanded?}
-            class="space-y-3 rounded-2xl border border-base-300 p-3"
+            :for={activity <- items}
+            id={"activity-#{activity.id}"}
+            class={[
+              "-mx-2 grid grid-cols-[1.5rem_minmax(0,1fr)_auto] gap-x-3 rounded-xl px-2 py-3 transition-colors",
+              @expanded_activity_id == activity.id && "bg-base-100"
+            ]}
           >
-            <.input
-              :if={@new_activity_type != "habito"}
-              type="textarea"
-              name="notes"
-              label="Descrição (opcional)"
-              value=""
-              rows="2"
-            />
-            <div class="flex flex-wrap items-end gap-3">
-              <div :if={@new_activity_type != "habito"} class="w-40">
-                <.input type="date" name="max_deadline" label="Prazo máximo" value="" />
-              </div>
-              <div class="w-28">
-                <.input
-                  type="number"
-                  name="store_points"
-                  label="Pontos"
-                  value={new_activity_points_default(@new_activity_type, @item, @point_defaults)}
-                  min="0"
-                />
-              </div>
-            </div>
-          </div>
-        </form>
-      </section>
+            <button
+              :if={activity.status == :pendente}
+              phx-click="complete_item_activity"
+              phx-value-id={activity.id}
+              phx-target={@myself}
+              class="mt-0.5 size-6 rounded-full border-2 border-base-content/40 transition hover:border-primary hover:bg-primary/10"
+              aria-label={"Concluir #{activity.title}"}
+              title="Concluir"
+            ></button>
+            <span
+              :if={activity.status != :pendente}
+              class={[
+                "mt-0.5 grid size-6 place-items-center rounded-full",
+                activity.status == :concluida && "bg-primary text-primary-content",
+                activity.status != :concluida && "border-2 border-dashed border-base-content/30"
+              ]}
+            >
+              <.icon :if={activity.status == :concluida} name="hero-check" class="size-3.5" />
+            </span>
 
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Todas</h2>
-        <p :if={@activities == []} class="text-xs opacity-60">Nenhuma atividade ainda.</p>
-        <ul :if={@activities != []} class="space-y-2">
-          <li
-            :for={activity <- @activities}
-            class="flex items-center justify-between gap-2 rounded-2xl border border-base-200 p-2.5"
-          >
             <div class="min-w-0">
-              <p class="truncate text-sm font-semibold">{activity.title}</p>
-              <p class="text-xs opacity-60">
-                {activity_status_label(activity.status)} · {Calendar.strftime(
-                  activity.logical_date,
-                  "%d/%m/%Y"
-                )}
-              </p>
-              <p :if={activity.snoozed_until} class="text-xs font-semibold text-info">
-                Adiada até {Calendar.strftime(activity.snoozed_until, "%d/%m/%Y")}
-              </p>
+              <button
+                type="button"
+                phx-click="toggle_activity_expanded"
+                phx-value-id={activity.id}
+                phx-target={@myself}
+                aria-expanded={to_string(@expanded_activity_id == activity.id)}
+                class="block w-full text-left"
+              >
+                <span class={[
+                  "block text-sm font-medium leading-snug",
+                  activity.status == :descartada && "line-through opacity-60"
+                ]}>
+                  {activity.title}
+                </span>
+                <span class="mt-0.5 block text-xs opacity-60">
+                  {activity_status_label(activity.status)} · {Calendar.strftime(
+                    activity.logical_date,
+                    "%d/%m/%Y"
+                  )}
+                </span>
+                <span :if={activity.snoozed_until} class="block text-xs font-semibold text-info">
+                  Adiada até {Calendar.strftime(activity.snoozed_until, "%d/%m/%Y")}
+                </span>
+                <span
+                  :if={activity.notes not in [nil, ""]}
+                  class={[
+                    "mt-1.5 block text-sm leading-relaxed opacity-80",
+                    @expanded_activity_id != activity.id && "line-clamp-2"
+                  ]}
+                >
+                  {activity.notes}
+                </span>
+              </button>
+
+              <div
+                :if={@expanded_activity_id == activity.id and activity.status == :pendente}
+                class="mt-2.5 flex flex-wrap gap-1.5"
+              >
+                <button
+                  phx-click="mark_item_activity_not_done"
+                  phx-value-id={activity.id}
+                  phx-target={@myself}
+                  class="btn btn-soft btn-sm rounded-lg"
+                >
+                  Não cumprida
+                </button>
+                <button
+                  :if={activity.kind != :evento}
+                  phx-click="toggle_snooze_form"
+                  phx-value-id={activity.id}
+                  phx-target={@myself}
+                  class="btn btn-soft btn-sm rounded-lg"
+                  aria-expanded={to_string(@snoozing_activity_id == activity.id)}
+                >
+                  Adiar
+                </button>
+                <button
+                  :if={activity.snoozed_until}
+                  phx-click="cancel_item_activity_snooze"
+                  phx-value-id={activity.id}
+                  phx-target={@myself}
+                  class="btn btn-soft btn-sm rounded-lg text-info"
+                  title="Cancelar adiamento — volta a aparecer hoje"
+                >
+                  Cancelar adiamento
+                </button>
+                <button
+                  phx-click="discard_item_activity"
+                  phx-value-id={activity.id}
+                  phx-target={@myself}
+                  class="btn btn-soft btn-sm rounded-lg text-error"
+                >
+                  Descartar
+                </button>
+              </div>
+
+              <form
+                :if={@snoozing_activity_id == activity.id and activity.status == :pendente}
+                id={"snooze-form-#{activity.id}"}
+                phx-submit="snooze_item_activity"
+                phx-value-id={activity.id}
+                phx-target={@myself}
+                class="mt-2.5 flex flex-wrap items-center gap-2"
+              >
+                <input
+                  type="date"
+                  name="until"
+                  required
+                  min={Date.to_iso8601(Date.add(Date.utc_today(), 1))}
+                  aria-label="Adiar até"
+                  class="input input-sm rounded-lg"
+                />
+                <button type="submit" class="btn btn-primary btn-sm rounded-lg">Adiar</button>
+              </form>
             </div>
-            <div :if={activity.status == :pendente} class="flex shrink-0 items-center gap-1">
-              <button
-                phx-click="complete_item_activity"
-                phx-value-id={activity.id}
-                phx-target={@myself}
-                class="btn btn-ghost btn-xs"
-                title="Concluir"
-              >
-                <.icon name="hero-check" class="size-4 text-success" />
-              </button>
-              <button
-                phx-click="mark_item_activity_not_done"
-                phx-value-id={activity.id}
-                phx-target={@myself}
-                class="btn btn-ghost btn-xs"
-                title="Não cumprida"
-              >
-                <.icon name="hero-x-mark" class="size-4 text-warning" />
-              </button>
-              <button
-                :if={activity.snoozed_until}
-                phx-click="cancel_item_activity_snooze"
-                phx-value-id={activity.id}
-                phx-target={@myself}
-                class="btn btn-ghost btn-xs"
-                title="Cancelar adiamento — volta a aparecer hoje"
-              >
-                <.icon name="hero-clock" class="size-4 text-info" />
-              </button>
-              <button
-                phx-click="discard_item_activity"
-                phx-value-id={activity.id}
-                phx-target={@myself}
-                class="btn btn-ghost btn-xs"
-                title="Descartar"
-              >
-                <.icon name="hero-trash" class="size-4 opacity-50" />
-              </button>
-            </div>
-            <div :if={activity.status != :pendente} class="flex shrink-0 items-center gap-1">
-              <button
-                phx-click="reopen_item_activity"
-                phx-value-id={activity.id}
-                phx-target={@myself}
-                class="btn btn-ghost btn-xs"
-                title="Reabrir — volta pra pendente"
-              >
-                <.icon name="hero-arrow-uturn-left" class="size-4 opacity-50" />
-              </button>
-            </div>
-          </li>
-        </ul>
+
+            <button
+              :if={activity.status != :pendente}
+              phx-click="reopen_item_activity"
+              phx-value-id={activity.id}
+              phx-target={@myself}
+              class="btn btn-ghost btn-sm self-start rounded-lg"
+              title="Reabrir — volta pra pendente"
+            >
+              Reabrir
+            </button>
+          </div>
+        </div>
       </section>
     </div>
 
-    <div :if={@active_tab == :historico} id="item-logs" class="space-y-4">
-      <section class="card qcard space-y-3 border border-base-300 bg-base-100 p-5">
-        <h2 class="text-sm font-bold uppercase tracking-wide opacity-60">Histórico</h2>
+    <div :if={@active_tab == :historico} id="item-logs" class="space-y-6">
+      <p :if={@item_logs == []} class="text-sm opacity-60">
+        Nenhum evento registrado ainda.
+      </p>
 
-        <p :if={@item_logs == []} class="text-xs opacity-60">
-          Nenhum evento registrado ainda.
-        </p>
-
-        <ul :if={@item_logs != []} class="space-y-1.5">
-          <li :for={log <- @item_logs} class="flex items-baseline gap-2 text-sm">
-            <span class="shrink-0 opacity-40">•</span>
-            <span class="shrink-0 font-mono text-xs opacity-50">
-              {local_datetime(log.inserted_at)}
+      <section :for={{day, day_logs} <- @log_days} class="space-y-2.5">
+        <h2 class="text-xs font-semibold uppercase tracking-widest opacity-60">{day}</h2>
+        <ol>
+          <li
+            :for={log <- day_logs}
+            class="grid grid-cols-[3rem_0.875rem_minmax(0,1fr)] items-start gap-x-2.5"
+          >
+            <span class="pt-0.5 text-xs tabular-nums opacity-60">{local_time(log.inserted_at)}</span>
+            <span class="relative flex h-full justify-center self-stretch">
+              <span class="absolute inset-y-0 w-px bg-base-300"></span>
+              <span class="relative mt-1.5 size-2 rounded-full border-2 border-primary bg-base-200"></span>
             </span>
-            <span class="opacity-90">{log.message}</span>
+            <span class="pb-4 text-sm leading-snug">{log.message}</span>
           </li>
-        </ul>
+        </ol>
       </section>
     </div>
     """
@@ -1452,7 +1727,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
       <div class="fieldset mb-2">
         <label>
           <span class="label mb-1 invisible">Salvar</span>
-          <button type="submit" class="btn btn-primary btn-sm rounded-full px-5">Salvar</button>
+          <button type="submit" class="btn btn-primary btn-sm rounded-lg px-5">Salvar</button>
         </label>
       </div>
     </form>
@@ -1485,7 +1760,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
         />
       </div>
       <div class="flex justify-end">
-        <button type="submit" class="btn btn-soft btn-sm rounded-full px-5">Salvar acesso</button>
+        <button type="submit" class="btn btn-soft btn-sm rounded-lg px-5">Salvar acesso</button>
       </div>
     </form>
     """
@@ -1530,7 +1805,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
       <div class="fieldset mb-2">
         <label>
           <span class="label mb-1 invisible">Adicionar</span>
-          <button type="submit" class="btn btn-soft btn-sm rounded-full px-4">Adicionar</button>
+          <button type="submit" class="btn btn-soft btn-sm rounded-lg px-4">Adicionar</button>
         </label>
       </div>
     </form>
@@ -1580,7 +1855,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
       <div class="fieldset mb-2">
         <label>
           <span class="label mb-1 invisible">Salvar</span>
-          <button type="submit" class="btn btn-primary btn-sm rounded-full px-5">Salvar</button>
+          <button type="submit" class="btn btn-primary btn-sm rounded-lg px-5">Salvar</button>
         </label>
       </div>
     </form>
@@ -1612,7 +1887,7 @@ defmodule QuizProjectWeb.PrioritiesLive.ItemModal do
       <div class="fieldset mb-2">
         <label>
           <span class="label mb-1 invisible">Salvar</span>
-          <button type="submit" class="btn btn-primary btn-sm rounded-full px-5">Salvar</button>
+          <button type="submit" class="btn btn-primary btn-sm rounded-lg px-5">Salvar</button>
         </label>
       </div>
     </form>

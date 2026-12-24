@@ -143,6 +143,213 @@ defmodule QuizProjectWeb.PrioritiesLive.Components do
     """
   end
 
+  @doc """
+  Anel de progresso (estilo "pizza fina"): o mesmo `percent` da barra, num
+  círculo de tamanho fixo — cabe em linha de lista sem mudar a altura dela.
+  """
+  attr :percent, :integer, default: nil
+  attr :size, :integer, default: 22
+  attr :stroke, :integer, default: 3
+  attr :label, :string, default: nil
+  attr :class, :any, default: nil
+
+  def progress_ring(assigns) do
+    radius = (assigns.size - assigns.stroke) / 2
+    circumference = 2 * :math.pi() * radius
+    percent = min(max(assigns.percent || 0, 0), 100)
+
+    assigns =
+      assigns
+      |> assign(:radius, radius)
+      |> assign(:center, assigns.size / 2)
+      |> assign(:dash, Float.round(circumference * percent / 100, 2))
+      |> assign(:circumference, Float.round(circumference, 2))
+
+    ~H"""
+    <svg
+      width={@size}
+      height={@size}
+      viewBox={"0 0 #{@size} #{@size}"}
+      role={@label && "img"}
+      aria-label={@label}
+      aria-hidden={is_nil(@label) && "true"}
+      class={["shrink-0", @class]}
+    >
+      <circle
+        cx={@center}
+        cy={@center}
+        r={@radius}
+        fill="none"
+        stroke="currentColor"
+        stroke-width={@stroke}
+        class="opacity-15"
+      />
+      <circle
+        cx={@center}
+        cy={@center}
+        r={@radius}
+        fill="none"
+        stroke="currentColor"
+        stroke-width={@stroke}
+        stroke-linecap="round"
+        stroke-dasharray={"#{@dash} #{@circumference}"}
+        transform={"rotate(-90 #{@center} #{@center})"}
+        class="text-primary"
+      />
+    </svg>
+    """
+  end
+
+  @doc """
+  Linha de item da lista de Prioridades: anel de progresso, título, tipo, %
+  e pontos, em colunas alinhadas. Só o título é link (o resto da linha fica
+  livre para o arrastar do `draggable/1`, que ignora links e botões).
+  """
+  attr :item, :map, required: true
+  attr :show_category, :boolean, default: false
+
+  def item_row(assigns) do
+    progress = Priorities.progress_for_item(assigns.item)
+
+    assigns =
+      assigns
+      |> assign(:percent, progress_percent(progress))
+      |> assign(:progress_label, progress_label(progress))
+
+    ~H"""
+    <div
+      id={"item-card-#{@item.id}"}
+      class="grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3.5 px-4 py-3 transition-colors hover:bg-base-100 sm:min-h-[3.25rem] sm:grid-cols-[1.5rem_minmax(0,1fr)_5.5rem_4.5rem_3.25rem] sm:py-2"
+    >
+      <.progress_ring percent={@percent} label={"Progresso: #{@progress_label}"} />
+
+      <div class="min-w-0">
+        <a
+          href={~p"/priorities/#{@item.id}"}
+          id={"item-card-link-#{@item.id}"}
+          data-item-id={@item.id}
+          phx-hook=".OpenItem"
+          class="line-clamp-2 text-[0.9375rem] font-medium leading-snug hover:underline"
+        >
+          {@item.title}
+        </a>
+        <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs opacity-60 sm:hidden">
+          {item_type_label(@item.item_type)} · {@item.store_points} pts
+        </p>
+        <p :if={@show_category && Map.get(@item, :category)} class="mt-0.5 text-xs opacity-60">
+          {@item.category.name}
+        </p>
+        <div :if={match?(%{tags: [_ | _]}, @item)} class="mt-1 flex flex-wrap gap-1">
+          <.tag_chip :for={tag <- @item.tags} tag={tag} />
+        </div>
+      </div>
+
+      <span class="hidden text-xs opacity-60 sm:block">{item_type_label(@item.item_type)}</span>
+      <span class={[
+        "text-right text-sm font-semibold tabular-nums",
+        is_nil(@percent) && "opacity-50"
+      ]}>
+        {@progress_label}
+      </span>
+      <span class="hidden items-center justify-end gap-1 text-xs opacity-60 sm:flex">
+        <.icon name="hero-star-solid" class="size-3" />{@item.store_points}
+      </span>
+    </div>
+
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".OpenItem">
+      export default {
+        mounted() {
+          this.el.addEventListener("click", (e) => {
+            const wantsNewTab = e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1
+            if (wantsNewTab) return
+
+            e.preventDefault()
+            this.pushEvent("open_item", {id: this.el.dataset.itemId})
+          })
+        }
+      }
+    </script>
+    """
+  end
+
+  defp progress_percent({:percent, percent}), do: percent
+
+  defp progress_label({:percent, nil}), do: "—"
+  defp progress_label({:percent, percent}), do: "#{percent}%"
+
+  @doc """
+  Diálogo: caixa centralizada em telas largas e folha que sobe da base no
+  celular (com a alça de arrastar só como pista visual — o fechar de verdade
+  é sempre o botão ✕, que o toque alcança). `on_close` é o nome do evento
+  que o LiveView (ou o componente, com `target`) trata para fechar.
+  """
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :on_close, :string, required: true
+  attr :target, :any, default: nil
+  attr :size, :string, values: ~w(sm md lg), default: "md"
+  slot :subtitle
+  slot :inner_block, required: true
+  slot :footer
+
+  def dialog(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      class="fixed inset-0 z-[999] flex items-end justify-center sm:items-start sm:p-6 sm:pt-[10vh]"
+      phx-window-keydown={@on_close}
+      phx-target={@target}
+      phx-key="Escape"
+    >
+      <button
+        type="button"
+        class="qscrim absolute inset-0 cursor-default bg-black/45"
+        phx-click={@on_close}
+        phx-target={@target}
+        aria-label="Fechar"
+        tabindex="-1"
+      ></button>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={"#{@id}-title"}
+        class={[
+          "qdialog relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-base-200 text-base-content shadow-2xl sm:max-h-[80dvh] sm:rounded-2xl",
+          @size == "sm" && "sm:max-w-sm",
+          @size == "md" && "sm:max-w-lg",
+          @size == "lg" && "sm:max-w-2xl"
+        ]}
+      >
+        <span class="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-base-300 sm:hidden"></span>
+        <div class="flex shrink-0 items-start justify-between gap-3 px-6 pb-2 pt-4 sm:pt-5">
+          <div class="min-w-0">
+            <h2 id={"#{@id}-title"} class="text-xl font-bold tracking-tight">{@title}</h2>
+            <div :if={@subtitle != []} class="mt-1 text-sm opacity-60">{render_slot(@subtitle)}</div>
+          </div>
+          <button
+            type="button"
+            phx-click={@on_close}
+            phx-target={@target}
+            class="-mr-3 -mt-1 grid size-11 shrink-0 place-items-center rounded-xl opacity-70 transition hover:bg-base-100 hover:opacity-100"
+            aria-label="Fechar"
+          >
+            <.icon name="hero-x-mark" class="size-5" />
+          </button>
+        </div>
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-3">
+          {render_slot(@inner_block)}
+        </div>
+        <div
+          :if={@footer != []}
+          class="flex shrink-0 flex-col-reverse gap-2 border-t border-base-300 bg-base-100/60 px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end"
+        >
+          {render_slot(@footer)}
+        </div>
+      </div>
+    </div>
+    """
+  end
+
   attr :progress, :any, required: true
 
   defp progress_summary(%{progress: {:streak, streak}} = assigns) do
@@ -187,6 +394,7 @@ defmodule QuizProjectWeb.PrioritiesLive.Components do
   attr :id, :string, required: true
   attr :drag_id, :string, required: true
   attr :handle, :boolean, default: false
+  attr :class, :any, default: nil
   slot :inner_block, required: true
 
   def draggable(assigns) do
@@ -196,6 +404,7 @@ defmodule QuizProjectWeb.PrioritiesLive.Components do
       data-drag-id={@drag_id}
       class={[
         "relative",
+        @class,
         @handle && "group/drag",
         !@handle &&
           "cursor-grab touch-pan-y select-none [-webkit-touch-callout:none] active:cursor-grabbing"
@@ -589,52 +798,33 @@ defmodule QuizProjectWeb.PrioritiesLive.Components do
   attr :active, :atom, required: true
 
   def sub_nav(assigns) do
+    assigns =
+      assign(assigns, :tabs, [
+        {:categories, ~p"/priorities", "Categorias"},
+        {:ranking, ~p"/priorities/ranking", "Prioridades misturadas"},
+        {:browse, ~p"/priorities/items", "Todos os itens"},
+        {:archived, ~p"/priorities/archived", "Arquivados"},
+        {:history, ~p"/priorities/history", "Histórico"}
+      ])
+
     ~H"""
-    <nav class="flex flex-wrap gap-2 text-sm font-semibold">
+    <nav
+      aria-label="Seções de Prioridades"
+      class="-mx-1 flex gap-1 overflow-x-auto border-b border-base-300 px-1 text-sm font-semibold [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
       <.link
-        navigate={~p"/priorities"}
+        :for={{key, path, label} <- @tabs}
+        navigate={path}
+        aria-current={@active == key && "page"}
         class={[
-          "rounded-full px-4 py-1.5 transition [transform:translateZ(0)]",
-          tab_class(@active == :categories)
+          "-mb-px flex h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-3 transition-colors",
+          if(@active == key,
+            do: "border-primary",
+            else: "border-transparent opacity-60 hover:opacity-100"
+          )
         ]}
       >
-        Categorias
-      </.link>
-      <.link
-        navigate={~p"/priorities/ranking"}
-        class={[
-          "rounded-full px-4 py-1.5 transition [transform:translateZ(0)]",
-          tab_class(@active == :ranking)
-        ]}
-      >
-        Prioridades misturadas
-      </.link>
-      <.link
-        navigate={~p"/priorities/items"}
-        class={[
-          "rounded-full px-4 py-1.5 transition [transform:translateZ(0)]",
-          tab_class(@active == :browse)
-        ]}
-      >
-        Todos os itens
-      </.link>
-      <.link
-        navigate={~p"/priorities/archived"}
-        class={[
-          "rounded-full px-4 py-1.5 transition [transform:translateZ(0)]",
-          tab_class(@active == :archived)
-        ]}
-      >
-        Arquivados
-      </.link>
-      <.link
-        navigate={~p"/priorities/history"}
-        class={[
-          "rounded-full px-4 py-1.5 transition [transform:translateZ(0)]",
-          tab_class(@active == :history)
-        ]}
-      >
-        Histórico
+        {label}
       </.link>
     </nav>
     """

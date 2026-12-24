@@ -25,6 +25,10 @@ defmodule QuizProject.Priorities.Category do
     update :reposition do
       accept [:position]
     end
+
+    update :set_hidden do
+      accept [:hidden]
+    end
   end
 
   attributes do
@@ -49,6 +53,14 @@ defmodule QuizProject.Priorities.Category do
     # próprio quem for sobrescrever isso para os itens criados aqui dentro.
     attribute :default_item_store_points, :integer do
       constraints min: 0
+    end
+
+    # Oculta a categoria da lista de Prioridades (o "olho" da barra lateral).
+    # Só some da lista — itens, progresso e atividades continuam intactos e
+    # aparecendo nas outras telas (Kanban, Ranking, Todos os itens).
+    attribute :hidden, :boolean do
+      allow_nil? false
+      default false
     end
 
     timestamps()

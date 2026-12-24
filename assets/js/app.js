@@ -43,7 +43,7 @@ window.QuizAlarm = alarm
 window.QuizTimer = timer
 
 const colorScheme = window.matchMedia("(prefers-color-scheme: dark)")
-const availableSkins = ["sobrio", "aurora", "classico"]
+const availableSkins = ["sobrio", "aurora", "classico", "neutro"]
 const defaultSkin = "sobrio"
 
 const systemTheme = () => colorScheme.matches ? "dark" : "light"
