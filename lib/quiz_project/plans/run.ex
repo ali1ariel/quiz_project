@@ -6,6 +6,10 @@ defmodule QuizProject.Plans.Run do
 
   Um plano cujo tempo total mudou depois de o contador ser criado não reaproveita
   o contador antigo: começa outro.
+
+  Play e pular passam por `play/1` e `seek/2` daqui, e não direto pelo contador,
+  porque é aqui que se sabe onde a execução deve parar sozinha: o fim de um
+  cronômetro com `pause_at_end` (ver `QuizProject.Plans.Progress.next_pause/2`).
   """
 
   alias QuizProject.Clocks
@@ -17,6 +21,41 @@ defmodule QuizProject.Plans.Run do
   alias QuizProject.Priorities.ActivityPlans
 
   def owner_key(plan), do: "plan_run:#{plan.id}"
+
+  @doc """
+  Play de uma execução de plano: retoma (ou inicia) e arma a próxima parada
+  automática a partir de onde a execução ficou.
+  """
+  def play(clock_id, opts \\ []),
+    do: Clocks.play(clock_id, Keyword.put(opts, :auto_pause_at, next_pause_fun(clock_id)))
+
+  @doc "Pula para `target_ms` rearmando a próxima parada automática."
+  def seek(clock_id, target_ms, opts \\ []),
+    do:
+      Clocks.seek(
+        clock_id,
+        target_ms,
+        Keyword.put(opts, :auto_pause_at, next_pause_fun(clock_id))
+      )
+
+  # Função que, dado o decorrido em que a transição deixa a execução, devolve o
+  # fim do próximo cronômetro que pede pausa. Um contador que não é de plano (ou
+  # cujo plano sumiu) fica sem parada automática.
+  defp next_pause_fun(clock_id) do
+    case steps(clock_id) do
+      nil -> nil
+      steps -> &Progress.next_pause(steps, &1)
+    end
+  end
+
+  defp steps(clock_id) do
+    with {:ok, %{owner_key: "plan_run:" <> plan_id}} <- Clocks.get_clock(clock_id),
+         {:ok, plan} <- Plans.get_plan(plan_id) do
+      Flatten.run(plan.tree).steps
+    else
+      _ -> nil
+    end
+  end
 
   @doc "Snapshot da execução mais recente do plano (cria uma `idle` se preciso)."
   def current(plan, total_ms) do
@@ -78,6 +117,8 @@ defmodule QuizProject.Plans.Run do
       plan_id: plan.id,
       name: plan.name,
       status: snapshot.status,
+      auto_paused?:
+        snapshot.status == :paused and Progress.at_auto_pause?(steps, snapshot.elapsed_ms),
       remaining_ms: snapshot.remaining_ms,
       elapsed_ms: min(snapshot.elapsed_ms, total),
       total_ms: total,

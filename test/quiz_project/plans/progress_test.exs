@@ -5,6 +5,7 @@ defmodule QuizProject.Plans.ProgressTest do
 
   alias QuizProject.Plans.Flatten
   alias QuizProject.Plans.Progress
+  alias QuizProject.Plans.Tree
 
   # Série ×5 > Tabata (Foco 40s, Pausa 20s), depois Descanso 2min: 11 etapas.
   setup do
@@ -43,6 +44,35 @@ defmodule QuizProject.Plans.ProgressTest do
     test "start_of fora do intervalo cai no total", %{steps: steps} do
       assert Progress.start_of(steps, 2) == 60_000
       assert Progress.start_of(steps, 99) == 420_000
+    end
+  end
+
+  describe "next_pause/2 e at_auto_pause?/2" do
+    test "sem nenhum cronômetro marcado não há parada", %{steps: steps} do
+      assert Progress.next_pause(steps, 0) == nil
+      refute Progress.at_auto_pause?(steps, 40_000)
+    end
+
+    test "fim do próximo cronômetro marcado, dali para a frente" do
+      %{steps: steps} =
+        hiit_tree() |> Tree.put_field("pausa", "pause_at_end", true) |> Flatten.run()
+
+      # Pausa termina em 60s, 120s, 180s... (uma vez por volta da Série).
+      assert Progress.next_pause(steps, 0) == 60_000
+      assert Progress.next_pause(steps, 60_000) == 120_000
+      # A última Pausa fecha em 300s; depois dela só resta o Descanso.
+      assert Progress.next_pause(steps, 300_000) == nil
+
+      assert Progress.at_auto_pause?(steps, 60_000)
+      refute Progress.at_auto_pause?(steps, 40_000)
+    end
+
+    test "parada no fim do plano não conta: ali a execução termina" do
+      %{steps: steps} =
+        hiit_tree() |> Tree.put_field("descanso", "pause_at_end", true) |> Flatten.run()
+
+      assert Progress.next_pause(steps, 0) == nil
+      refute Progress.at_auto_pause?(steps, 420_000)
     end
   end
 

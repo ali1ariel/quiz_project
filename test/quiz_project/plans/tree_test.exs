@@ -168,6 +168,21 @@ defmodule QuizProject.Plans.TreeTest do
              {:error, :invalid_tree}
   end
 
+  test "pausa ao terminar: só `true` é guardado; false e nil somem ao salvar" do
+    pausa = Tree.put_field(hiit_tree(), "foco", "pause_at_end", true)
+    assert Tree.validate(pausa) == :ok
+    assert Tree.find(Tree.sanitize(pausa), "foco")["pause_at_end"] == true
+
+    for valor <- [false, nil] do
+      tree = Tree.put_field(hiit_tree(), "foco", "pause_at_end", valor)
+      assert Tree.validate(tree) == :ok
+      refute Map.has_key?(Tree.find(Tree.sanitize(tree), "foco"), "pause_at_end")
+    end
+
+    assert Tree.validate(Tree.put_field(hiit_tree(), "foco", "pause_at_end", "sim")) ==
+             {:error, :invalid_tree}
+  end
+
   describe "Duration" do
     test "interpreta segundos, m:ss e h:mm:ss" do
       assert Duration.parse("40") == {:ok, 40_000}

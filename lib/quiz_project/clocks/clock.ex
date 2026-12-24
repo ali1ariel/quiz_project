@@ -24,7 +24,7 @@ defmodule QuizProject.Clocks.Clock do
     end
 
     update :sync_state do
-      accept [:status, :accumulated_ms, :running_since]
+      accept [:status, :accumulated_ms, :running_since, :auto_pause_at_ms]
     end
 
     # Configuração do cronômetro simples; `Clocks.configure/2` só a permite parado.
@@ -63,6 +63,13 @@ defmodule QuizProject.Clocks.Clock do
     end
 
     attribute :running_since, :utc_datetime_usec
+
+    # Decorrido em que o contador para sozinho e espera o play; `nil` = corre
+    # direto até o fim. Quem arma é o consumidor (nos planos, o fim de um
+    # cronômetro com `pause_at_end`); o cálculo é de `QuizProject.Clocks.Engine`.
+    attribute :auto_pause_at_ms, :integer do
+      constraints min: 0
+    end
 
     # Só o cronômetro simples usa: título e cor de exibição (chave de `QuizProject.Plans.Palette`).
     attribute :name, :string do

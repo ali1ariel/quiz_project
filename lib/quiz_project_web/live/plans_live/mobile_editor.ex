@@ -10,7 +10,14 @@ defmodule QuizProjectWeb.PlansLive.MobileEditor do
   import QuizProjectWeb.PlansLive.Components
 
   import QuizProjectWeb.PlansLive.EditParts,
-    only: [countdown_button: 1, duration_input: 1, node_menu: 1, sound_field: 1, swatches: 1]
+    only: [
+      countdown_button: 1,
+      duration_input: 1,
+      node_menu: 1,
+      pause_at_end_button: 1,
+      sound_field: 1,
+      swatches: 1
+    ]
 
   attr :nodes, :list, required: true
   attr :collapsed, :any, required: true
@@ -143,6 +150,9 @@ defmodule QuizProjectWeb.PlansLive.MobileEditor do
             <span :if={@node["description"]} class="block truncate text-xs opacity-70">
               {@node["description"]}
             </span>
+          </span>
+          <span :if={@node["pause_at_end"] == true} title="Pausa ao terminar" class="shrink-0">
+            <.icon name="hero-pause-circle-solid" class="size-4 text-primary" />
           </span>
           <span class="font-mono font-semibold tabular-nums">{clock(@node["duration_ms"])}</span>
         </button>
@@ -318,6 +328,22 @@ defmodule QuizProjectWeb.PlansLive.MobileEditor do
               button_class="h-12 text-base px-4"
             />
           </div>
+        </div>
+
+        <div :if={@node["kind"] == "timer"}>
+          <p class="mb-1.5 text-sm font-semibold">Ao terminar</p>
+          <.pause_at_end_button
+            id={@node["id"]}
+            on?={@node["pause_at_end"] == true}
+            label={
+              if(@node["pause_at_end"] == true,
+                do: "Espera o play para seguir",
+                else: "Emenda no próximo cronômetro"
+              )
+            }
+            class="h-12 w-full justify-start border-base-300 px-4"
+            icon_class="size-6"
+          />
         </div>
 
         <div>

@@ -84,8 +84,70 @@ defmodule QuizProject.Clocks.EngineTest do
     end
   end
 
+  describe "pausa automática" do
+    defp armed(elapsed_s, at_ms) do
+      clock(%{
+        status: :running,
+        duration_ms: 10_000,
+        running_since: DateTime.add(@now, -elapsed_s, :second),
+        auto_pause_at_ms: at_ms
+      })
+    end
+
+    test "antes da marca nada acontece" do
+      c = armed(2, 4_000)
+      assert Engine.due_auto_pause(c, @now) == nil
+      assert Engine.pending(c, @now) == :unchanged
+      assert Engine.snapshot(c, @now).status == :running
+    end
+
+    test "alcançada a marca, o contador está pausado nela — não onde o relógio chegou" do
+      c = armed(7, 4_000)
+
+      assert Engine.due_auto_pause(c, @now) == 4_000
+      assert {:auto_paused, attrs} = Engine.pending(c, @now)
+
+      assert attrs == %{
+               status: :paused,
+               accumulated_ms: 4_000,
+               running_since: nil,
+               auto_pause_at_ms: nil
+             }
+
+      snapshot = Engine.snapshot(c, @now)
+      assert snapshot.status == :paused
+      assert snapshot.elapsed_ms == 4_000
+      assert snapshot.remaining_ms == 6_000
+    end
+
+    test "play retoma da marca e desarma; pause e conclude congelam nela" do
+      c = armed(7, 4_000)
+
+      assert {:ok, %{status: :running, accumulated_ms: 4_000, auto_pause_at_ms: nil}} =
+               Engine.play(c, @now)
+
+      assert {:ok, %{status: :paused, accumulated_ms: 4_000}} = Engine.pause(c, @now)
+      assert {:ok, %{status: :finished, accumulated_ms: 4_000}} = Engine.conclude(c, @now)
+    end
+
+    test "marca no fim (ou além) do countdown não pausa: o contador termina" do
+      c = armed(11, 10_000)
+
+      assert Engine.due_auto_pause(c, @now) == nil
+      assert {:finished, %{accumulated_ms: 10_000}} = Engine.pending(c, @now)
+    end
+
+    test "pausado ou parado, a marca não tem efeito" do
+      c = clock(%{status: :paused, accumulated_ms: 9_000, auto_pause_at_ms: 4_000})
+
+      assert Engine.due_auto_pause(c, @now) == nil
+      assert Engine.snapshot(c, @now).status == :paused
+      assert Engine.snapshot(c, @now).elapsed_ms == 9_000
+    end
+  end
+
   describe "countdown finish e reset" do
-    test "countdown vencido é detectado e maybe_finish congela na duração" do
+    test "countdown vencido é detectado e pending congela na duração" do
       running =
         clock(%{
           status: :running,
@@ -93,7 +155,7 @@ defmodule QuizProject.Clocks.EngineTest do
         })
 
       assert Engine.expired?(running, @now)
-      assert {:finished, attrs} = Engine.maybe_finish(running, @now)
+      assert {:finished, attrs} = Engine.pending(running, @now)
       assert attrs.status == :finished
       assert attrs.accumulated_ms == 10_000
 
@@ -109,10 +171,16 @@ defmodule QuizProject.Clocks.EngineTest do
       assert attrs.status == :finished
     end
 
-    test "reset volta a idle de qualquer estado" do
-      paused = clock(%{status: :paused, accumulated_ms: 4_000})
+    test "reset volta a idle de qualquer estado e desarma a pausa automática" do
+      paused = clock(%{status: :paused, accumulated_ms: 4_000, auto_pause_at_ms: 2_000})
       assert {:ok, attrs} = Engine.reset(paused, @now)
-      assert attrs == %{status: :idle, accumulated_ms: 0, running_since: nil}
+
+      assert attrs == %{
+               status: :idle,
+               accumulated_ms: 0,
+               running_since: nil,
+               auto_pause_at_ms: nil
+             }
     end
   end
 

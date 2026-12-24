@@ -80,6 +80,8 @@ defmodule QuizProjectWeb.PlansLive.Run do
       status: snapshot.status,
       finished_run: finished_run(snapshot),
       elapsed_ms: snapshot.elapsed_ms,
+      auto_paused?:
+        snapshot.status == :paused and Progress.at_auto_pause?(steps, snapshot.elapsed_ms),
       loc: Progress.locate(steps, snapshot.elapsed_ms),
       focus?: socket.assigns.focus? and snapshot.status in [:running, :paused]
     )
@@ -90,7 +92,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
   defp finished_run(_snapshot), do: nil
 
   @impl true
-  def handle_event("play", _params, socket), do: command(socket, &Clocks.play/1)
+  def handle_event("play", _params, socket), do: command(socket, &Run.play/1)
   def handle_event("pause", _params, socket), do: command(socket, &Clocks.pause/1)
   def handle_event("conclude", _params, socket), do: command(socket, &Clocks.conclude/1)
 
@@ -215,7 +217,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
     with {:ok, fresh} <- Clocks.snapshot(id),
          true <- fresh.status in [:running, :paused],
          target = target_fun.(socket.assigns.steps, fresh.elapsed_ms),
-         {:ok, snapshot} <- Clocks.seek(id, target) do
+         {:ok, snapshot} <- Run.seek(id, target) do
       {:noreply, put_snapshot(socket, snapshot)}
     else
       {:ok, fresh} -> {:noreply, put_snapshot(socket, fresh)}
@@ -350,6 +352,9 @@ defmodule QuizProjectWeb.PlansLive.Run do
             this.stepIndex = parseInt(d.stepIndex, 10)
             this.stepStart = parseInt(d.stepStart, 10)
             this.stepEnd = parseInt(d.stepEnd, 10)
+            // Fim do cronômetro em que a execução vai parar sozinha: o relógio
+            // do cliente não passa daí, mesmo com a aba escondida um tempão.
+            this.autoPauseAt = d.autoPauseAt ? parseInt(d.autoPauseAt, 10) : null
             this.sound = d.sound === "true"
             this.wake = d.wake === "true"
             this.alertSound = d.alertSound
@@ -358,9 +363,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
             window.QuizAlarm?.preload([this.alertSound, this.countdownSound])
           },
           tick() {
-            let elapsed = this.baseElapsed
-            if (this.status === "running") elapsed += Math.max(0, Date.now() - this.syncedAt)
-            elapsed = Math.min(elapsed, this.total)
+            const elapsed = this.elapsed()
 
             const remaining = Math.max(0, this.stepEnd - elapsed)
             const secs = Math.ceil(remaining / 1000)
@@ -386,10 +389,14 @@ defmodule QuizProjectWeb.PlansLive.Run do
             }
             this.frame = requestAnimationFrame(loop)
           },
-          paint() {
+          elapsed() {
             let elapsed = this.baseElapsed
             if (this.status === "running") elapsed += Math.max(0, Date.now() - this.syncedAt)
-            elapsed = Math.min(elapsed, this.total)
+            if (this.autoPauseAt !== null) elapsed = Math.min(elapsed, this.autoPauseAt)
+            return Math.min(elapsed, this.total)
+          },
+          paint() {
+            const elapsed = this.elapsed()
 
             const remaining = Math.max(0, this.stepEnd - elapsed)
             const duration = Math.max(1, this.stepEnd - this.stepStart)
@@ -463,6 +470,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
       data-step-index={@loc.index}
       data-step-start={@loc.step.starts_at_ms}
       data-step-end={@loc.step.starts_at_ms + @loc.step.duration_ms}
+      data-auto-pause-at={Progress.next_pause(@steps, @elapsed_ms)}
       data-sound={to_string(@sound?)}
       data-wake={to_string(@wake?)}
       data-alert-sound={Sounds.for_step(@loc.step, @plan.sounds)}
@@ -476,6 +484,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
           step_count={@step_count}
           upcoming={@upcoming}
           sound?={@sound?}
+          auto_paused?={@auto_paused?}
         />
         <.queue_bar segments={@segments} loc={@loc} elapsed_ms={@elapsed_ms} total_ms={@total_ms} />
       </div>
@@ -501,6 +510,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
         plan_name={@plan.name}
         loc={@loc}
         status={@status}
+        auto_paused?={@auto_paused?}
         step_count={@step_count}
         upcoming={@upcoming}
         segments={@segments}
@@ -550,6 +560,9 @@ defmodule QuizProjectWeb.PlansLive.Run do
               style={"background: #{QuizProject.Plans.Palette.hex(row.step.color)}"}
             ></span>
             <span class="min-w-0 flex-1 truncate">{row.step.name}</span>
+            <span :if={row.step.pause_at_end} title="Pausa ao terminar" class="shrink-0">
+              <.icon name="hero-pause-circle-solid" class="size-4 opacity-70" />
+            </span>
             <span class="font-mono text-sm tabular-nums opacity-70">
               {Duration.short(row.step.duration_ms)}
             </span>

@@ -65,7 +65,8 @@ template.
   "duration_ms": 1500000,
   "description": "Trabalho sem distração",
   "sound": "none",
-  "mute_countdown": true
+  "mute_countdown": true,
+  "pause_at_end": true
 }
 ```
 
@@ -78,6 +79,7 @@ template.
 | `description`    | string  | não         | Até 300 caracteres.                                                                    |
 | `sound`          | string  | não         | `"none"` = silêncio no fim do cronômetro. Omitido = som padrão.                        |
 | `mute_countdown` | boolean | não         | `true` desliga os bips dos 3 últimos segundos. Omitido equivale a `false`.             |
+| `pause_at_end`   | boolean | não         | `true` faz a execução parar no fim deste cronômetro e esperar o play antes de seguir para o próximo. Omitido equivale a `false` (emenda direto). |
 | `mode`           | string  | não         | Se presente, tem que ser `"countdown"`. Só existem cronômetros regressivos.            |
 
 ---
@@ -180,7 +182,8 @@ Pomodoro com 4 ciclos, uma pausa longa no fim e um bloco sem som:
           "name": "Pausa curta",
           "color": "green",
           "duration_ms": 300000,
-          "mute_countdown": true
+          "mute_countdown": true,
+          "pause_at_end": true
         }
       ]
     },
@@ -256,7 +259,7 @@ Respostas:
 | "Repetição inválida (entre 1 e 99)."                    | `repeat` fora de 1 a 99 ou não inteiro.                    |
 | "Há um bloco vazio."                                    | `children: []` em algum bloco.                             |
 | "Só há cronômetros regressivos."                        | `mode` com valor diferente de `"countdown"`.               |
-| "Árvore inválida."                                      | Nó sem `kind` reconhecido, `mute_countdown` não booleano, `children` não lista. |
+| "Árvore inválida."                                      | Nó sem `kind` reconhecido, `mute_countdown` ou `pause_at_end` não booleano, `children` não lista. |
 
 ---
 

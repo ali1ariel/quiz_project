@@ -285,6 +285,20 @@ defmodule QuizProjectWeb.PlansLive.Form do
     end
   end
 
+  # Liga/desliga a pausa automática ao fim do cronômetro; só `true` é guardado.
+  def handle_event("toggle_pause_at_end", %{"id" => id}, socket) do
+    case Tree.find(socket.assigns.nodes, id) do
+      %{"kind" => "timer"} = timer ->
+        value = if timer["pause_at_end"] == true, do: nil, else: true
+
+        {:noreply,
+         commit(socket, Tree.put_field(socket.assigns.nodes, id, "pause_at_end", value))}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("set_color", %{"id" => id, "color" => color}, socket) do
     {:noreply, commit(socket, Tree.put_field(socket.assigns.nodes, id, "color", color))}
   end
@@ -796,6 +810,9 @@ defmodule QuizProjectWeb.PlansLive.Form do
           <span :if={@node["description"]} class="block truncate text-xs opacity-70">
             {@node["description"]}
           </span>
+        </span>
+        <span :if={@node["pause_at_end"] == true} title="Pausa ao terminar" class="shrink-0">
+          <.icon name="hero-pause-circle-solid" class="size-4 text-primary" />
         </span>
         <span class="font-mono font-semibold tabular-nums">{clock(@node["duration_ms"])}</span>
       </button>

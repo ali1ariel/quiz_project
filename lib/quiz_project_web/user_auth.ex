@@ -214,7 +214,7 @@ defmodule QuizProjectWeb.UserAuth do
   end
 
   defp handle_plan_event("rp_play", _params, socket),
-    do: {:halt, run_command(socket, &QuizProject.Clocks.play/1)}
+    do: {:halt, run_command(socket, &QuizProject.Plans.Run.play/1)}
 
   defp handle_plan_event("rp_pause", _params, socket),
     do: {:halt, run_command(socket, &QuizProject.Clocks.pause/1)}

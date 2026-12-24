@@ -405,6 +405,9 @@ defmodule QuizProjectWeb.PlansLive.Show do
         <p class="truncate font-semibold">{@node["name"]}</p>
         <p :if={@node["description"]} class="truncate text-xs opacity-70">{@node["description"]}</p>
       </div>
+      <span :if={@node["pause_at_end"] == true} title="Pausa ao terminar" class="shrink-0">
+        <.icon name="hero-pause-circle-solid" class="size-4 text-primary" />
+      </span>
       <span class="font-mono font-semibold tabular-nums">{clock(@node["duration_ms"])}</span>
     </div>
     """

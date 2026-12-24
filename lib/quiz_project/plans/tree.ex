@@ -5,6 +5,7 @@ defmodule QuizProject.Plans.Tree do
   Dois tipos de nó:
 
     * cronômetro: `id`, `kind: "timer"`, `name`, `description`, `color`, `duration_ms`
+      (e, opcionais, `sound`, `mute_countdown` e `pause_at_end`)
     * bloco: `id`, `kind: "block"`, `name`, `description`, `color`, `repeat`, `children`
 
   Todo bloco repete (padrão 1); só há countdown, então o cronômetro não
@@ -263,7 +264,8 @@ defmodule QuizProject.Plans.Tree do
            ),
          :ok <- check(description_ok?(node["description"]), :description_too_long),
          :ok <- check(sound_ok?(node["sound"]), :invalid_sound),
-         :ok <- check(node["mute_countdown"] in [nil, true, false], :invalid_tree) do
+         :ok <- check(node["mute_countdown"] in [nil, true, false], :invalid_tree),
+         :ok <- check(node["pause_at_end"] in [nil, true, false], :invalid_tree) do
       check(
         is_integer(node["duration_ms"]) and node["duration_ms"] >= @min_duration_ms and
           node["duration_ms"] <= @max_duration_ms,
@@ -344,7 +346,11 @@ defmodule QuizProject.Plans.Tree do
       "duration_ms" => node["duration_ms"]
     }
 
-    base = base |> put_sound(node["sound"]) |> put_mute_countdown(node["mute_countdown"])
+    base =
+      base
+      |> put_sound(node["sound"])
+      |> put_mute_countdown(node["mute_countdown"])
+      |> put_pause_at_end(node["pause_at_end"])
 
     if Map.has_key?(node, "mode"), do: Map.put(base, "mode", node["mode"]), else: base
   end
@@ -359,6 +365,10 @@ defmodule QuizProject.Plans.Tree do
   # Só `true` é guardado: ausente = o cronômetro faz a contagem dos 3 últimos segundos.
   defp put_mute_countdown(map, true), do: Map.put(map, "mute_countdown", true)
   defp put_mute_countdown(map, _), do: map
+
+  # Só `true` é guardado: ausente = a execução emenda no próximo cronômetro.
+  defp put_pause_at_end(map, true), do: Map.put(map, "pause_at_end", true)
+  defp put_pause_at_end(map, _), do: map
 
   defp clean(text) when is_binary(text) do
     case String.trim(text) do

@@ -81,6 +81,16 @@ defmodule QuizProject.Plans.FlattenTest do
     refute Enum.at(steps, 1).mute_countdown
   end
 
+  test "a etapa informa se pausa ao terminar" do
+    tree = Tree.put_field(hiit_tree(), "pausa", "pause_at_end", true)
+    steps = tree |> Flatten.run() |> Map.fetch!(:steps)
+
+    refute Enum.at(steps, 0).pause_at_end
+    assert Enum.at(steps, 1).pause_at_end
+    # Vale para todas as voltas do bloco, não só a primeira.
+    assert Enum.count(steps, & &1.pause_at_end) == 5
+  end
+
   test "alerta: bloco aninhado que fecha sozinho usa a profundidade dele" do
     inner =
       QuizProject.Plans.Tree.new_block(%{
