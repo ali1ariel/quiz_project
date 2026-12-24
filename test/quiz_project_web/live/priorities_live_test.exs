@@ -141,6 +141,7 @@ defmodule QuizProjectWeb.PrioritiesLiveTest do
 
       render_click(view, "open_item", %{"id" => item.id})
       view |> element("#delete-item-btn") |> render_click()
+      view |> element("#confirm-delete-btn") |> render_click()
 
       refute render(view) =~ "Descartável"
       assert {:error, _} = Priorities.get_item(item.id, user)
@@ -179,12 +180,12 @@ defmodule QuizProjectWeb.PrioritiesLiveTest do
       item = manual_item(user, cat, "Editável")
       {:ok, view, _html} = live(conn, ~p"/priorities")
 
-      html = render_click(view, "open_item", %{"id" => item.id})
-      assert html =~ "modal-open"
-      assert html =~ "Editável"
+      render_click(view, "open_item", %{"id" => item.id})
+      assert has_element?(view, "aside.qdrawer")
+      assert render(view) =~ "Editável"
 
-      html = render_click(view, "close_item_modal", %{})
-      refute html =~ "modal-open"
+      render_click(view, "close_item_modal", %{})
+      refute has_element?(view, "aside.qdrawer")
     end
 
     test "aba Atividades cria e resolve uma atividade presa ao item", %{conn: conn, user: user} do
@@ -580,7 +581,106 @@ defmodule QuizProjectWeb.PrioritiesLiveTest do
     test "sub-navegação marca Histórico como aba ativa", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/priorities/history")
 
-      assert has_element?(view, "a.bg-primary", "Histórico")
+      assert has_element?(view, "a[aria-current=page]", "Histórico")
+    end
+  end
+
+  describe "Index redesenhado" do
+    test "o olho oculta a categoria da lista principal e persiste", %{conn: conn, user: user} do
+      cat = category(user, "Escondível")
+      manual_item(user, cat, "Item escondido")
+      {:ok, view, _html} = live(conn, ~p"/priorities")
+
+      assert has_element?(view, "#category-#{cat.id}")
+
+      view |> element("#toggle-hidden-#{cat.id}") |> render_click()
+
+      refute has_element?(view, "#category-#{cat.id}")
+      assert has_element?(view, "#hidden-categories-note")
+
+      view |> element("#toggle-hidden-#{cat.id}") |> render_click()
+      assert has_element?(view, "#category-#{cat.id}")
+    end
+
+    test "menu Adicionar abre e o diálogo de nova categoria usa formulário", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/priorities")
+
+      view |> element("#add-menu-btn") |> render_click()
+      assert has_element?(view, "#add-menu")
+
+      render_click(view, "toggle_new_category", %{})
+      refute has_element?(view, "#add-menu")
+      assert has_element?(view, "#new-category-form")
+    end
+
+    test "descrição da atividade é gravada e exibida na lista", %{conn: conn, user: user} do
+      cat = category(user)
+      item = manual_item(user, cat, "Projeto")
+      {:ok, view, _html} = live(conn, ~p"/priorities")
+
+      render_click(view, "open_item", %{"id" => item.id})
+      view |> element("button[phx-value-tab=\"activities\"]") |> render_click()
+
+      view
+      |> element("#create-item-activity-form")
+      |> render_submit(%{"title" => "Ler", "notes" => "Capítulos 3 e 4 com resumo"})
+
+      [activity] = Priorities.list_activities_for_item(item.id, user)
+      assert activity.notes == "Capítulos 3 e 4 com resumo"
+      assert has_element?(view, "#activity-#{activity.id}", "Capítulos 3 e 4")
+    end
+
+    test "excluir item pede confirmação antes de apagar", %{conn: conn, user: user} do
+      cat = category(user)
+      item = manual_item(user, cat, "Para apagar")
+      {:ok, view, _html} = live(conn, ~p"/priorities")
+
+      render_click(view, "open_item", %{"id" => item.id})
+      view |> element("#delete-item-btn") |> render_click()
+      assert has_element?(view, "#confirm-delete-btn")
+
+      view |> element("button[phx-click=\"cancel_confirm\"]", "Cancelar") |> render_click()
+      refute has_element?(view, "#confirm-delete-btn")
+    end
+
+    test "adiar uma atividade grava a data e rejeita data passada", %{conn: conn, user: user} do
+      cat = category(user)
+      item = manual_item(user, cat, "Projeto")
+      {:ok, _} = Priorities.create_activity(user, %{title: "Ler", item_id: item.id})
+      [activity] = Priorities.list_activities_for_item(item.id, user)
+      {:ok, view, _html} = live(conn, ~p"/priorities")
+
+      render_click(view, "open_item", %{"id" => item.id})
+      view |> element("button[phx-value-tab=\"activities\"]") |> render_click()
+
+      view
+      |> element("#activity-#{activity.id} button[phx-click=\"toggle_activity_expanded\"]")
+      |> render_click()
+
+      view
+      |> element("#activity-#{activity.id} button[phx-click=\"toggle_snooze_form\"]")
+      |> render_click()
+
+      assert has_element?(view, "#snooze-form-#{activity.id}")
+
+      ontem = Date.add(Date.utc_today(), -1) |> Date.to_iso8601()
+
+      view
+      |> element("#snooze-form-#{activity.id}")
+      |> render_submit(%{"until" => ontem})
+
+      {:ok, intacta} = Priorities.get_activity(activity.id, user)
+      assert intacta.snoozed_until == nil
+
+      amanha = Date.add(Date.utc_today(), 1)
+
+      view
+      |> element("#snooze-form-#{activity.id}")
+      |> render_submit(%{"until" => Date.to_iso8601(amanha)})
+
+      {:ok, adiada} = Priorities.get_activity(activity.id, user)
+      assert adiada.snoozed_until == amanha
+      refute has_element?(view, "#snooze-form-#{activity.id}")
     end
   end
 end

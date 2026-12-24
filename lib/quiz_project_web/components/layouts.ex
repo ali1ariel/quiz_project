@@ -550,6 +550,7 @@ defmodule QuizProjectWeb.Layouts do
           <option value="sobrio">Sóbrio</option>
           <option value="aurora">Aurora</option>
           <option value="classico">Clássico</option>
+          <option value="neutro">Neutro</option>
         </select>
       </div>
       <div class="flex items-center justify-between gap-3">

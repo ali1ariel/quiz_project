@@ -117,7 +117,7 @@
 /* This file is for your main application CSS */
 
 /* ============================================================
-   Skins (direções de design): sobrio (padrão) | aurora | classico
+   Skins (direções de design): sobrio (padrão) | aurora | classico | neutro
    Cada skin define fontes, bordas, raios, sombras e recolore os
    tokens do daisyUI nos dois esquemas (claro/escuro). O esquema
    vem de [data-theme]; a skin, de [data-skin] no <html>.
@@ -334,6 +334,77 @@ html[data-skin="classico"][data-theme="dark"] {
   --skin-radius-box: 0.375rem;
   --skin-shadow: 0 1px 0 rgba(0, 0, 0, 0.4), 0 10px 24px rgba(0, 0, 0, 0.45);
   --skin-shadow-hover: 0 1px 0 rgba(0, 0, 0, 0.45), 0 16px 34px rgba(0, 0, 0, 0.6);
+  --skin-lift: -2px;
+  --skin-press: 1px;
+}
+
+html[data-skin="neutro"] {
+  --color-base-100: #f7f6f3;
+  --color-base-200: #ffffff;
+  --color-base-300: #e4e2dc;
+  --color-base-content: #1c1b19;
+  --color-primary: #1c1b19;
+  --color-primary-content: #ffffff;
+  --color-secondary: #2f6bab;
+  --color-secondary-content: #ffffff;
+  --color-accent: #2f6bab;
+  --color-accent-content: #ffffff;
+  --color-neutral: #1c1b19;
+  --color-neutral-content: #f7f6f3;
+  --color-info: #3f78b5;
+  --color-info-content: #ffffff;
+  --color-success: #168147;
+  --color-success-content: #f0faf4;
+  --color-warning: #9b660d;
+  --color-warning-content: #fff8ea;
+  --color-error: #c83c3c;
+  --color-error-content: #fdf2f2;
+  --border: 1px;
+
+  --skin-font-display: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --skin-font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --skin-display-weight: 650;
+  --skin-display-tracking: -0.02em;
+  --skin-border-w: 1px;
+  --skin-card-line: #ebe9e4;
+  --skin-radius-box: 0.75rem;
+  --skin-shadow: 0 1px 2px rgba(28, 27, 25, 0.05);
+  --skin-shadow-hover: 0 8px 20px rgba(28, 27, 25, 0.1);
+  --skin-lift: -2px;
+  --skin-press: 1px;
+}
+html[data-skin="neutro"][data-theme="dark"] {
+  --color-base-100: #121211;
+  --color-base-200: #1d1d1b;
+  --color-base-300: #3a3936;
+  --color-base-content: #ecebe6;
+  --color-primary: #ecebe6;
+  --color-primary-content: #161615;
+  --color-secondary: #6aa3dd;
+  --color-secondary-content: #0d1319;
+  --color-accent: #6aa3dd;
+  --color-accent-content: #0d1319;
+  --color-neutral: #ecebe6;
+  --color-neutral-content: #161615;
+  --color-info: #7fb0e2;
+  --color-info-content: #0d1319;
+  --color-success: #4cba7e;
+  --color-success-content: #0b2416;
+  --color-warning: #dea637;
+  --color-warning-content: #241a05;
+  --color-error: #e0716b;
+  --color-error-content: #2a0f0d;
+  --border: 1px;
+
+  --skin-font-display: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --skin-font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --skin-display-weight: 650;
+  --skin-display-tracking: -0.02em;
+  --skin-border-w: 1px;
+  --skin-card-line: #2e2d2a;
+  --skin-radius-box: 0.75rem;
+  --skin-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --skin-shadow-hover: 0 8px 22px rgba(0, 0, 0, 0.5);
   --skin-lift: -2px;
   --skin-press: 1px;
 }
@@ -1064,4 +1135,24 @@ h1, h2, h3 {
     transition: none;
     transform: none;
   }
+}
+
+/* ---------- diálogos e painel lateral de Prioridades ---------- */
+@keyframes qscrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes qdialog-in {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes qdrawer-in {
+  from { opacity: 0; transform: translateX(32px); }
+  to { opacity: 1; transform: none; }
+}
+.qscrim { animation: qscrim-in 0.18s ease-out both; }
+.qdialog { animation: qdialog-in 0.2s ease-out both; }
+.qdrawer { animation: qdrawer-in 0.22s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .qscrim, .qdialog, .qdrawer { animation: none; }
 }
