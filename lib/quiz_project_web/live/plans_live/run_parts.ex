@@ -79,6 +79,10 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
   attr :upcoming, :list, required: true
   attr :sound?, :boolean, required: true
 
+  attr :auto_paused?, :boolean,
+    default: false,
+    doc: "parou sozinho no fim de um cronômetro com pausa ao terminar"
+
   def stage(assigns) do
     assigns = assign(assigns, :path_label, Progress.path_label(assigns.loc.step))
 
@@ -104,6 +108,15 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
         </span>
         <.status_chip status={@status} />
       </div>
+
+      <p
+        :if={@auto_paused?}
+        id="run-auto-paused"
+        class="inline-flex items-center gap-2 rounded-2xl bg-warning/15 px-4 py-2 text-sm font-semibold text-warning"
+      >
+        <.icon name="hero-pause-circle-solid" class="size-[18px]" />
+        Pausa ao terminar: o cronômetro anterior acabou e a execução espera o play.
+      </p>
 
       <div class="text-center">
         <h2
@@ -462,6 +475,9 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
           <span class={["min-w-0 flex-1 truncate", row.step.index == @current && "font-bold"]}>
             {row.step.name}
           </span>
+          <span :if={row.step.pause_at_end} title="Pausa ao terminar" class="shrink-0">
+            <.icon name="hero-pause-circle-solid" class="size-4 opacity-70" />
+          </span>
           <span
             data-role={if(row.step.index == @current, do: "step-time-short")}
             class="font-mono text-sm tabular-nums opacity-70"
@@ -573,6 +589,7 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
   attr :segments, :list, required: true
   attr :elapsed_ms, :integer, required: true
   attr :total_ms, :integer, required: true
+  attr :auto_paused?, :boolean, default: false
 
   @doc "Tela cheia: a cor da etapa vira o fundo; só o essencial, em corpo grande."
   def focus(assigns) do
@@ -606,6 +623,14 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
       <div class="flex flex-1 flex-col items-center justify-center gap-2 text-center">
         <p id="focus-step-name" class="text-5xl font-bold tracking-tight sm:text-7xl">
           {@loc.step.name}
+        </p>
+        <p
+          :if={@auto_paused?}
+          id="focus-auto-paused"
+          class="inline-flex items-center gap-2 rounded-2xl bg-black/25 px-4 py-2 text-sm font-semibold"
+        >
+          <.icon name="hero-pause-circle-solid" class="size-[18px]" />
+          Pausa ao terminar · toque em play
         </p>
         <p
           id="focus-time"

@@ -156,7 +156,14 @@ defmodule QuizProjectWeb.RunningPlan do
                     )
                   ]}
                 >
-                  {if(@run.status == :running, do: "Rodando", else: "Pausado")}
+                  <%= cond do %>
+                    <% @run.status == :running -> %>
+                      Rodando
+                    <% @run[:auto_paused?] -> %>
+                      Pausa ao terminar
+                    <% true -> %>
+                      Pausado
+                  <% end %>
                 </span>
                 <h2 id="running-plan-title" class="min-w-0 flex-1 truncate font-bold">{@run.name}</h2>
                 <button

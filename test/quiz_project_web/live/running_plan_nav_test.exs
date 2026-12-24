@@ -132,6 +132,26 @@ defmodule QuizProjectWeb.RunningPlanNavTest do
       refute has_element?(view, "#running-plan-summary")
     end
 
+    test "parada automática: o chip explica e o play segue dali", %{conn: conn, user: user} do
+      tree = QuizProject.Plans.Tree.put_field(hiit_tree(), "foco", "pause_at_end", true)
+      {:ok, plan} = Plans.create_plan("user:#{user.id}", %{name: "Com pausa", tree: tree})
+      {:ok, snapshot} = Run.current(plan, Flatten.run(plan.tree).total_ms)
+      {:ok, running} = Run.play(snapshot.id, now: DateTime.add(DateTime.utc_now(), -60, :second))
+
+      # Passados 60s, a execução parou sozinha no fim do Foco (40s).
+      assert {:ok, %{status: :paused, elapsed_ms: 40_000}} = Clocks.snapshot(running.id)
+      assert %{status: :paused, auto_paused?: true} = Run.active(user)
+
+      {:ok, view, _html} = live(conn, ~p"/priorities")
+      render_hook(view, "rp_open", %{})
+      assert has_element?(view, "#running-plan-chip", "Pausa ao terminar")
+
+      view |> element("#running-plan-toggle") |> render_click()
+      assert has_element?(view, "#running-plan[data-status=running]")
+      assert %{status: :running, auto_paused?: false, elapsed_ms: elapsed} = Run.active(user)
+      assert elapsed >= 40_000
+    end
+
     test "o botão da pílula pausa e retoma", %{conn: conn, user: user} do
       {_plan, running} = start_plan("user:#{user.id}", "Foco")
       {:ok, view, _html} = live(conn, ~p"/priorities")

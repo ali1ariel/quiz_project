@@ -146,8 +146,8 @@ defmodule QuizProject.Clocks.History do
   defp change(%{status: :paused} = clock, %{status: :paused, accumulated_ms: acc}, now),
     do: {:event, event(:seek, now, clock.accumulated_ms, acc)}
 
-  defp change(%{status: :running}, %{status: :paused, accumulated_ms: acc}, now),
-    do: {:event, event(:pause, now, acc, acc)}
+  defp change(%{status: :running} = clock, %{status: :paused, accumulated_ms: acc}, now),
+    do: {:event, event(:pause, pause_instant(clock, acc, now), acc, acc)}
 
   defp change(%{status: from} = clock, %{status: :finished} = attrs, now)
        when from in [:running, :paused] do
@@ -246,6 +246,17 @@ defmodule QuizProject.Clocks.History do
 
     :ok
   end
+
+  # Pausa à mão acontece agora; a automática (`auto_pause_at_ms`) aconteceu
+  # quando o decorrido alcançou a marca, que pode ter sido antes de alguém ler
+  # o contador — as duas chegam aqui como a mesma transição.
+  defp pause_instant(%{running_since: since, accumulated_ms: before}, acc, now)
+       when not is_nil(since) do
+    at = DateTime.add(since, acc - before, :millisecond)
+    if DateTime.compare(at, now) == :gt, do: now, else: at
+  end
+
+  defp pause_instant(_clock, _acc, now), do: now
 
   # Countdown rodando termina no instante em que o tempo acabou; qualquer outro
   # caminho até `finished` (seek, play num contador vencido) termina agora.

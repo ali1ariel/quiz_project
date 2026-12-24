@@ -7,6 +7,11 @@ defmodule QuizProject.Clocks do
   calcula o mesmo elapsed/remaining. Mudanças de estado são publicadas em
   `clock:{id}` via `QuizProject.Clocks.Notifier`.
 
+  Play e seek aceitam `:auto_pause_at` — o decorrido em que o contador para
+  sozinho e passa a esperar o play (`nil` = corre direto). O valor pode ser uma
+  função do decorrido resultante, resolvida dentro da transição. Quem decide
+  onde parar é o consumidor: nos planos, `QuizProject.Plans.Run`.
+
   Autorização de dono fica com o consumidor — este domínio só persiste e
   transiciona.
   """
@@ -47,13 +52,13 @@ defmodule QuizProject.Clocks do
     Ash.get(Clock, id, authorize?: false)
   end
 
-  @doc "Contadores da chave, mais recentes primeiro. Aplica finish preguiçoso."
+  @doc "Contadores da chave, mais recentes primeiro. Aplica as transições pendentes."
   def list_clocks(owner_key) when is_binary(owner_key) do
     Clock
     |> Ash.Query.filter(owner_key == ^owner_key)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.read!(authorize?: false)
-    |> Enum.map(&lazy_finish!(&1, now()))
+    |> Enum.map(&settle!(&1, now()))
   end
 
   @doc """
@@ -70,7 +75,8 @@ defmodule QuizProject.Clocks do
 
   @doc """
   Snapshots dos contadores das chaves que estão rodando ou pausados, o mais
-  recente primeiro. Aplica o finish preguiçoso: um countdown vencido sai daqui.
+  recente primeiro. Aplica as transições pendentes: um countdown vencido sai
+  daqui, e um que parou sozinho aparece como pausado.
   """
   def list_active(owner_keys) when is_list(owner_keys) do
     now = now()
@@ -79,23 +85,27 @@ defmodule QuizProject.Clocks do
     |> Ash.Query.filter(owner_key in ^owner_keys and status in [:running, :paused])
     |> Ash.Query.sort(updated_at: :desc)
     |> Ash.read!(authorize?: false)
-    |> Enum.map(&Engine.snapshot(lazy_finish!(&1, now), now))
+    |> Enum.map(&Engine.snapshot(settle!(&1, now), now))
     |> Enum.filter(&(&1.status in [:running, :paused]))
   end
 
   @doc """
-  Snapshot atual. Countdown vencido é persistido como `finished` e publicado.
+  Snapshot atual. Countdown vencido é persistido como `finished` e publicado; o
+  mesmo vale para a pausa automática vencida, gravada como `paused`.
   """
   def snapshot(id, opts \\ []) do
     now = Keyword.get(opts, :now, now())
 
     with {:ok, clock} <- get_clock(id) do
-      clock = lazy_finish!(clock, now)
+      clock = settle!(clock, now)
       {:ok, Engine.snapshot(clock, now)}
     end
   end
 
-  @doc "Play: inicia em `idle` ou retoma em `paused`."
+  @doc """
+  Play: inicia em `idle` ou retoma em `paused`. Com `:auto_pause_at`, arma (ou
+  desarma, com `nil`) a próxima parada automática.
+  """
   def play(id, opts \\ []) do
     transition(id, opts, &Engine.play/2)
   end
@@ -105,7 +115,10 @@ defmodule QuizProject.Clocks do
     transition(id, opts, &Engine.pause/2)
   end
 
-  @doc "Seek: leva o decorrido a `elapsed_ms` mantendo rodando ou pausado."
+  @doc """
+  Seek: leva o decorrido a `elapsed_ms` mantendo rodando ou pausado. Aceita
+  `:auto_pause_at` como o play, porque pular muda qual é a próxima parada.
+  """
   def seek(id, elapsed_ms, opts \\ []) do
     transition(id, opts, &Engine.seek(&1, elapsed_ms, &2))
   end
@@ -142,7 +155,7 @@ defmodule QuizProject.Clocks do
             clock
         end
 
-      Engine.snapshot(lazy_finish!(clock, now()), now())
+      Engine.snapshot(settle!(clock, now()), now())
     end)
   end
 
@@ -238,7 +251,7 @@ defmodule QuizProject.Clocks do
     Repo.transaction(fn ->
       case get_clock(id) do
         {:ok, clock} ->
-          case fun.(clock, now) do
+          case apply_transition(fun, clock, now, opts) do
             {:ok, attrs} ->
               case persist(clock, attrs, now) do
                 {:ok, updated, notifications} -> {updated, notifications}
@@ -265,9 +278,30 @@ defmodule QuizProject.Clocks do
     end
   end
 
-  defp lazy_finish!(clock, now) do
-    case Engine.maybe_finish(clock, now) do
-      {:finished, attrs} ->
+  defp apply_transition(fun, clock, now, opts) do
+    with {:ok, attrs} <- fun.(clock, now), do: {:ok, put_auto_pause(attrs, opts)}
+  end
+
+  # `:auto_pause_at` pode vir como valor ou como função do decorrido resultante
+  # (só ela sabe, por exemplo, qual é o próximo cronômetro que pede pausa).
+  defp put_auto_pause(attrs, opts) do
+    case Keyword.fetch(opts, :auto_pause_at) do
+      :error ->
+        attrs
+
+      {:ok, fun} when is_function(fun, 1) ->
+        Map.put(attrs, :auto_pause_at_ms, fun.(attrs.accumulated_ms))
+
+      {:ok, value} ->
+        Map.put(attrs, :auto_pause_at_ms, value)
+    end
+  end
+
+  # Grava o que o tempo já decidiu enquanto ninguém olhava: o fim do countdown
+  # ou a parada automática. Os dois são publicados como qualquer transição.
+  defp settle!(clock, now) do
+    case Engine.pending(clock, now) do
+      {kind, attrs} when kind in [:finished, :auto_paused] ->
         {:ok, {updated, notifications}} =
           Repo.transaction(fn ->
             {:ok, updated, notifications} = persist(clock, attrs, now)

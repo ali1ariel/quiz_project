@@ -1036,6 +1036,70 @@ defmodule QuizProjectWeb.PlansLiveTest do
     end
   end
 
+  describe "pausa ao terminar" do
+    defp saved_tree(plan), do: elem(Plans.get_plan(plan.id), 1).tree
+
+    test "marca o cronômetro selecionado e grava no nó; bloco não tem o botão", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      refute has_element?(view, "#pause-at-end-serie")
+
+      view |> element("#select-foco") |> render_click()
+      assert has_element?(view, ~s(#pause-at-end-foco[aria-pressed="false"]))
+
+      view |> element("#pause-at-end-foco") |> render_click()
+      assert has_element?(view, ~s(#pause-at-end-foco[aria-pressed="true"]))
+
+      view |> form("#plan-form") |> render_submit()
+
+      tree = saved_tree(plan)
+      assert QuizProject.Plans.Tree.find(tree, "foco")["pause_at_end"] == true
+      refute Map.has_key?(QuizProject.Plans.Tree.find(tree, "pausa"), "pause_at_end")
+    end
+
+    test "clicar de novo desmarca", %{conn: conn, user: user} do
+      tree = QuizProject.Plans.Tree.put_field(hiit_tree(), "foco", "pause_at_end", true)
+      plan = plan_for(user, %{tree: tree})
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+
+      # Na árvore recolhida, a linha do cronômetro já mostra a marca.
+      assert has_element?(view, ~s(#node-foco [title="Pausa ao terminar"]))
+
+      view |> element("#select-foco") |> render_click()
+      assert has_element?(view, ~s(#pause-at-end-foco[aria-pressed="true"]))
+
+      view |> element("#pause-at-end-foco") |> render_click()
+      view |> form("#plan-form") |> render_submit()
+
+      refute Map.has_key?(QuizProject.Plans.Tree.find(saved_tree(plan), "foco"), "pause_at_end")
+    end
+
+    test "mobile: o botão fica na tela cheia do cronômetro, não na do bloco", %{
+      conn: conn,
+      user: user
+    } do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/edit")
+      render_hook(view, "viewport", %{"mobile" => true})
+
+      view |> element("#open-serie") |> render_click()
+      refute has_element?(view, "#item-editor #pause-at-end-serie")
+
+      view |> element("#editor-back") |> render_click()
+      view |> element("#open-foco") |> render_click()
+      assert has_element?(view, "#item-editor #pause-at-end-foco")
+
+      view |> element("#pause-at-end-foco") |> render_click()
+      view |> form("#plan-form") |> render_submit()
+
+      assert QuizProject.Plans.Tree.find(saved_tree(plan), "foco")["pause_at_end"] == true
+    end
+  end
+
   describe "duplicar" do
     test "bloco tem Duplicar no menu e a cópia leva os filhos", %{conn: conn, user: user} do
       plan = plan_for(user)

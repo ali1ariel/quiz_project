@@ -128,6 +128,50 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
     do:
       "Desativar a contagem regressiva: tira o bip dos 3 últimos segundos (o som de fim continua)"
 
+  attr :id, :string, required: true
+  attr :on?, :boolean, required: true
+  attr :class, :string, default: "size-9"
+  attr :icon_class, :string, default: "size-5"
+  attr :label, :string, default: nil, doc: "texto ao lado do ícone; nil = só o ícone"
+
+  @doc """
+  Liga/desliga a pausa automática ao fim do cronômetro: ligada, a execução para
+  ali e só segue no play (`pause_at_end` do nó). Ligada, o botão fica destacado.
+  """
+  def pause_at_end_button(assigns) do
+    ~H"""
+    <button
+      id={"pause-at-end-#{@id}"}
+      type="button"
+      phx-click="toggle_pause_at_end"
+      phx-value-id={@id}
+      aria-pressed={to_string(@on?)}
+      aria-label={pause_at_end_hint(@on?)}
+      title={pause_at_end_hint(@on?)}
+      class={[
+        "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border transition",
+        if(@on?,
+          do: "border-primary bg-primary/10 text-primary",
+          else: "border-transparent opacity-70 hover:border-base-300 hover:opacity-100"
+        ),
+        @class
+      ]}
+    >
+      <.icon
+        name={if(@on?, do: "hero-pause-circle-solid", else: "hero-pause-circle")}
+        class={@icon_class}
+      />
+      <span :if={@label} class="text-sm font-semibold">{@label}</span>
+    </button>
+    """
+  end
+
+  defp pause_at_end_hint(true),
+    do: "Pausa ao terminar ligada: a execução espera o play para seguir ao próximo cronômetro"
+
+  defp pause_at_end_hint(false),
+    do: "Pausar ao terminar: em vez de emendar, a execução espera o play"
+
   attr :id, :string, required: true, doc: "id do nó, ou \"plan\""
   attr :name, :string, required: true
   attr :value, :string, default: nil
@@ -356,6 +400,7 @@ defmodule QuizProjectWeb.PlansLive.EditParts do
       <span class="mr-1 text-sm font-semibold opacity-80">Cor</span>
       <.swatches id={@node["id"]} current={@node["color"]} colors={@colors} />
       <span class="flex-1"></span>
+      <.pause_at_end_button id={@node["id"]} on?={@node["pause_at_end"] == true} />
       <.sound_toggle
         id={@node["id"]}
         name={"nodes[#{@node["id"]}][sound]"}

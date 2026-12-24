@@ -55,6 +55,32 @@ defmodule QuizProject.Plans.Progress do
     end
   end
 
+  @doc """
+  Fim da primeira etapa com pausa automática (`pause_at_end`) depois de
+  `elapsed_ms`, ou `nil` se daqui até o fim do plano não há nenhuma. É o ponto
+  em que a execução para sozinha e espera o play (ver `QuizProject.Plans.Run`).
+
+  O fim da última etapa fica de fora: ali o plano acaba, e acabar não é pausar.
+  """
+  def next_pause(steps, elapsed_ms) do
+    total = total(steps)
+
+    Enum.find_value(steps, fn step ->
+      at = step.starts_at_ms + step.duration_ms
+      if step.pause_at_end and at > elapsed_ms and at < total, do: at
+    end)
+  end
+
+  @doc """
+  O decorrido está exatamente no fim de uma etapa com pausa automática? Com o
+  contador pausado, é o que distingue a parada automática de uma pausa à mão.
+  O fim do plano fica de fora, como em `next_pause/2`.
+  """
+  def at_auto_pause?(steps, elapsed_ms) do
+    elapsed_ms < total(steps) and
+      Enum.any?(steps, &(&1.pause_at_end and &1.starts_at_ms + &1.duration_ms == elapsed_ms))
+  end
+
   @doc "Rótulo do caminho de blocos: `Série · volta 2 de 5 › Tabata`. `nil` na raiz."
   def path_label(%{path: []}), do: nil
 

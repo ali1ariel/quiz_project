@@ -69,6 +69,7 @@ defmodule QuizProject.Plans.Flatten do
           duration_ms: node["duration_ms"],
           sound: node["sound"],
           mute_countdown: node["mute_countdown"] == true,
+          pause_at_end: node["pause_at_end"] == true,
           starts_at_ms: at,
           path: path
         }

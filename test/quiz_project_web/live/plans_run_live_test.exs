@@ -193,6 +193,63 @@ defmodule QuizProjectWeb.PlansRunLiveTest do
     assert has_element?(view, "#run-live[data-step-index='2']")
   end
 
+  describe "pausa ao terminar" do
+    # Foco (0-40s) marcado: a execução para aos 40s e espera o play.
+    defp marked_plan(user) do
+      tree = QuizProject.Plans.Tree.put_field(hiit_tree(), "foco", "pause_at_end", true)
+      {:ok, plan} = Plans.create_plan("user:#{user.id}", %{name: "Com pausa", tree: tree})
+      plan
+    end
+
+    test "a marca aparece na lista do pronto e na fila", %{conn: conn, user: user} do
+      plan = marked_plan(user)
+      {:ok, view, _html} = live(conn, run_path(plan))
+
+      assert has_element?(view, ~s(#run-steps [title="Pausa ao terminar"]))
+
+      view |> element("#run-start") |> render_click()
+      assert has_element?(view, ~s(#queue-step-0 [title="Pausa ao terminar"]))
+      refute has_element?(view, ~s(#queue-step-1 [title="Pausa ao terminar"]))
+    end
+
+    test "ao fim da etapa a execução para sozinha e o play segue dali", %{
+      conn: conn,
+      user: user
+    } do
+      plan = marked_plan(user)
+      {:ok, view, _html} = live(conn, run_path(plan))
+
+      view |> element("#run-start") |> render_click()
+      assert has_element?(view, "#run-live[data-status=running][data-step-index='0']")
+      refute has_element?(view, "#run-auto-paused")
+
+      # O tempo passa do fim do Foco: ler o contador grava a parada e avisa a tela.
+      {:ok, %{id: id}} = Run.current(plan, 420_000)
+      later = DateTime.add(DateTime.utc_now(), 60, :second)
+
+      assert {:ok, %{status: :paused, elapsed_ms: 40_000}} = Clocks.snapshot(id, now: later)
+
+      assert has_element?(view, "#run-live[data-status=paused][data-step-index='1']")
+      assert has_element?(view, "#run-auto-paused")
+      assert has_element?(view, "#run-step-name", "Pausa")
+
+      view |> element("#run-toggle") |> render_click()
+      assert has_element?(view, "#run-live[data-status=running][data-step-index='1']")
+      refute has_element?(view, "#run-auto-paused")
+    end
+
+    test "pausa à mão não mostra o aviso da parada automática", %{conn: conn, user: user} do
+      plan = marked_plan(user)
+      {:ok, view, _html} = live(conn, run_path(plan))
+
+      view |> element("#run-start") |> render_click()
+      view |> element("#run-toggle") |> render_click()
+
+      assert has_element?(view, "#run-live[data-status=paused]")
+      refute has_element?(view, "#run-auto-paused")
+    end
+  end
+
   describe "concluir antes do fim" do
     test "o botão só aparece com a execução em andamento", %{conn: conn, user: user} do
       plan = plan_for(user)
