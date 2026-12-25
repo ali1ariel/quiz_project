@@ -390,6 +390,67 @@ defmodule QuizProjectWeb.McpPlanningTest do
     end
   end
 
+  describe "edição e arquivamento de planos" do
+    setup %{user: user} do
+      {:ok, plan} = Plans.create_plan("user:#{user.id}", %{name: "HIIT", tree: hiit_tree()})
+      %{plan: plan}
+    end
+
+    test "update_plan muda só o que foi enviado", %{conn: conn, plan: plan} do
+      result = call_tool(conn, "update_plan", %{"plan_id" => plan.id, "name" => "Novo"})
+
+      refute result["isError"]
+      {:ok, updated} = Plans.get_plan(plan.id)
+      assert updated.name == "Novo"
+      assert length(updated.tree) == length(plan.tree)
+    end
+
+    test "update_plan recusa outro usuário, nome vazio e árvore de outro tipo", context do
+      %{conn: conn, other_conn: other_conn, plan: plan} = context
+
+      for {who, args} <- [
+            {other_conn, %{"name" => "Alheio"}},
+            {conn, %{"name" => ""}},
+            {conn, %{"tree" => "x"}}
+          ] do
+        assert call_tool(who, "update_plan", Map.put(args, "plan_id", plan.id))["isError"]
+      end
+
+      assert {:ok, %{name: "HIIT"}} = Plans.get_plan(plan.id)
+    end
+
+    test "set_plan_archived arquiva, lista e desarquiva", %{conn: conn, plan: plan} do
+      args = %{"plan_id" => plan.id, "archived" => true}
+      refute call_tool(conn, "set_plan_archived", args)["isError"]
+
+      assert [] = call_tool(conn, "list_plans")["structuredContent"]["plans"]
+
+      archived = call_tool(conn, "list_plans", %{"archived" => true})
+      assert [%{"archived" => true}] = archived["structuredContent"]["plans"]
+
+      assert call_tool(conn, "update_plan", %{"plan_id" => plan.id, "name" => "X"})["isError"]
+
+      refute call_tool(conn, "set_plan_archived", %{args | "archived" => false})["isError"]
+      assert [_] = call_tool(conn, "list_plans")["structuredContent"]["plans"]
+    end
+
+    test "get_plan_session traz etapas e pausas da execução encerrada", context do
+      %{conn: conn, plan: plan} = context
+      {:ok, run} = QuizProject.Plans.Run.start_over(plan, 420_000)
+      t0 = ~U[2026-12-22 08:00:00.000000Z]
+      {:ok, _} = QuizProject.Plans.Run.play(run.id, now: t0)
+      {:ok, _} = QuizProject.Clocks.conclude(run.id, now: DateTime.add(t0, 30, :second))
+      session = QuizProject.Clocks.History.last_session(run.id)
+
+      result =
+        call_tool(conn, "get_plan_session", %{"plan_id" => plan.id, "session_id" => session.id})
+
+      report = result["structuredContent"]["report"]
+      assert report["active_ms"] == 30_000
+      assert [%{"status" => "partial", "real_ms" => 30_000} | _] = report["steps"]
+    end
+  end
+
   defp register(label) do
     {:ok, user} =
       Accounts.register_user(

@@ -67,6 +67,7 @@ defmodule QuizProjectWeb.RunningPlan do
       id="running-plan"
       phx-hook=".RunningPlan"
       class="group/rp relative flex-none"
+      style={vars(@step.color)}
       data-status={@run.status}
       data-elapsed-ms={@run.elapsed_ms}
       data-total-ms={@run.total_ms}
@@ -78,7 +79,7 @@ defmodule QuizProjectWeb.RunningPlan do
       <div
         id="running-plan-pill"
         class={[
-          "group/pill relative flex h-11 items-center overflow-hidden rounded-full border pr-1 text-sm transition md:h-10",
+          "relative flex h-11 items-center overflow-hidden rounded-full border pr-1 text-sm transition md:h-10",
           if(@run.status == :running,
             do: "border-primary/60 bg-primary/10 text-primary",
             else: "border-base-300 bg-base-100 opacity-90"
@@ -106,13 +107,6 @@ defmodule QuizProjectWeb.RunningPlan do
           class="flex h-full min-w-0 items-center gap-2 px-1 text-left font-semibold"
         >
           <span data-role="step-time" class="font-mono tabular-nums">{step_clock(@left_ms)}</span>
-          <span class="hidden max-w-0 flex-col overflow-hidden whitespace-nowrap text-left text-xs leading-tight opacity-0 transition-all duration-200 group-hover/pill:max-w-52 group-hover/pill:opacity-100 group-focus-within/pill:max-w-52 group-focus-within/pill:opacity-100 md:flex">
-            <span id="running-plan-name" class="truncate font-semibold">{@run.name}</span>
-            <span class="truncate font-normal opacity-80">
-              <span class="mr-1 inline-block size-1.5 rounded-full bg-(color:--c) dark:bg-(color:--c-dark)"></span>
-              {@step.name} · etapa {@step.index + 1} de {@run.step_count}
-            </span>
-          </span>
         </button>
         <.mute_button id="running-plan-mute" class="size-8 md:size-7" />
         <span
@@ -120,6 +114,20 @@ defmodule QuizProjectWeb.RunningPlan do
           class="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-current opacity-60"
           style={"width: #{Float.round(@plan_pct * 1.0, 2)}%"}
         ></span>
+      </div>
+
+      <%!-- o nome e a etapa abrem abaixo da pílula: alargá-la cobria os botões do header --%>
+      <div
+        :if={!@run.open?}
+        id="running-plan-peek"
+        class="pointer-events-none absolute right-0 top-full z-50 mt-2 hidden w-56 flex-col rounded-xl border border-base-300 bg-base-100 px-3 py-2 text-left text-xs leading-tight shadow-lg md:group-focus-within/rp:flex md:group-hover/rp:flex"
+      >
+        <span id="running-plan-name" class="truncate font-semibold">{@run.name}</span>
+        <span class="truncate opacity-80">
+          <span class="mr-1 inline-block size-1.5 rounded-full bg-(color:--c) dark:bg-(color:--c-dark)">
+          </span>
+          {@step.name} · etapa {@step.index + 1} de {@run.step_count}
+        </span>
       </div>
 
       <div

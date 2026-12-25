@@ -124,6 +124,39 @@ defmodule QuizProject.Clocks do
   end
 
   @doc """
+  Grava se a etapa `step_index` para ao terminar, só neste contador, e rearma a
+  próxima parada com `next_pause.(escolhas, decorrido)`. Não muda o andamento
+  nem gera evento no histórico. Contador finalizado devolve `{:error, :finished}`.
+  """
+  def put_pause_override(id, step_index, pause?, next_pause, opts \\ [])
+      when is_integer(step_index) and is_boolean(pause?) and is_function(next_pause, 2) do
+    now = Keyword.get(opts, :now, now())
+
+    # Uma parada que já venceu é gravada antes, para não ser desfeita aqui.
+    with {:ok, clock} <- get_clock(id),
+         %{status: status} = clock when status != :finished <- settle!(clock, now) do
+      overrides = Map.put(clock.pause_overrides, Integer.to_string(step_index), pause?)
+      at = next_pause.(overrides, Engine.elapsed_ms(clock, now))
+
+      with {:ok, updated} <-
+             clock
+             |> Ash.Changeset.for_update(
+               :set_pause_overrides,
+               %{pause_overrides: overrides, auto_pause_at_ms: at},
+               authorize?: false
+             )
+             |> Ash.update() do
+        snapshot = Engine.snapshot(updated, now)
+        Notifier.broadcast_updated(snapshot)
+        {:ok, snapshot}
+      end
+    else
+      %{status: :finished} -> {:error, :finished}
+      error -> error
+    end
+  end
+
+  @doc """
   Conclui o contador agora, mesmo antes do fim: fecha a sessão como
   `:concluded` com o decorrido real. Só vale em `running` ou `paused`.
   """

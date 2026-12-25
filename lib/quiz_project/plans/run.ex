@@ -38,6 +38,21 @@ defmodule QuizProject.Plans.Run do
         Keyword.put(opts, :auto_pause_at, next_pause_fun(clock_id))
       )
 
+  @doc "Liga ou desliga a parada ao fim de uma etapa só nesta execução."
+  def set_pause(clock_id, step_index, pause?, opts \\ []) do
+    case plan_steps(clock_id) do
+      {steps, _clock} ->
+        next_pause = fn overrides, elapsed ->
+          steps |> Progress.apply_pause_overrides(overrides) |> Progress.next_pause(elapsed)
+        end
+
+        Clocks.put_pause_override(clock_id, step_index, pause?, next_pause, opts)
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
   # Função que, dado o decorrido em que a transição deixa a execução, devolve o
   # fim do próximo cronômetro que pede pausa. Um contador que não é de plano (ou
   # cujo plano sumiu) fica sem parada automática.
@@ -49,9 +64,16 @@ defmodule QuizProject.Plans.Run do
   end
 
   defp steps(clock_id) do
-    with {:ok, %{owner_key: "plan_run:" <> plan_id}} <- Clocks.get_clock(clock_id),
+    case plan_steps(clock_id) do
+      {steps, clock} -> Progress.apply_pause_overrides(steps, clock.pause_overrides)
+      nil -> nil
+    end
+  end
+
+  defp plan_steps(clock_id) do
+    with {:ok, %{owner_key: "plan_run:" <> plan_id} = clock} <- Clocks.get_clock(clock_id),
          {:ok, plan} <- Plans.get_plan(plan_id) do
-      Flatten.run(plan.tree).steps
+      {Flatten.run(plan.tree).steps, clock}
     else
       _ -> nil
     end
@@ -108,6 +130,7 @@ defmodule QuizProject.Plans.Run do
 
   defp summary(plan, snapshot, user) do
     %{steps: steps, total_ms: total} = Flatten.run(plan.tree)
+    steps = Progress.apply_pause_overrides(steps, snapshot.pause_overrides)
     loc = Progress.locate(steps, snapshot.elapsed_ms)
     current = if loc, do: loc.step, else: List.last(steps)
     upcoming = if current, do: Enum.drop(steps, current.index + 1), else: []

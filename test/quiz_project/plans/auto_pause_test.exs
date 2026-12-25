@@ -136,4 +136,40 @@ defmodule QuizProject.Plans.AutoPauseTest do
              {:play, 10_000, at(30)}
            ]
   end
+
+  describe "escolha durante a execução" do
+    test "desligar a parada rodando segue direto, sem mexer no plano nem no histórico" do
+      plan = plan!(["aquec"])
+      id = new_run(plan)
+
+      {:ok, _} = Run.play(id, now: at(0))
+      {:ok, %{status: :running, elapsed_ms: 4_000}} = Run.set_pause(id, 0, false, now: at(4))
+
+      assert {:ok, %{status: :running, elapsed_ms: 30_000}} = Clocks.snapshot(id, now: at(30))
+      assert Tree.find(elem(Plans.get_plan(plan.id), 1).tree, "aquec")["pause_at_end"]
+
+      events = History.events_by_session([History.last_session(id).id]) |> Map.values()
+      assert [[%{type: :play}]] = events
+    end
+
+    test "ligar numa etapa sem marca para só naquela ocorrência" do
+      id = plan!([]) |> new_run()
+
+      {:ok, _} = Run.play(id, now: at(0))
+      {:ok, _} = Run.set_pause(id, 0, true, now: at(1))
+
+      assert {:ok, %{status: :paused, elapsed_ms: 10_000}} = Clocks.snapshot(id, now: at(30))
+      {:ok, _} = Run.play(id, now: at(30))
+      assert {:ok, %{status: :running}} = Clocks.snapshot(id, now: at(60))
+    end
+
+    test "zerar a execução esquece as escolhas" do
+      id = plan!([]) |> new_run()
+
+      {:ok, _} = Run.set_pause(id, 0, true, now: at(0))
+      {:ok, snapshot} = Clocks.reset(id, now: at(1))
+
+      assert snapshot.pause_overrides == %{}
+    end
+  end
 end

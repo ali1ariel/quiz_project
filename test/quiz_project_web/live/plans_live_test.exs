@@ -1100,6 +1100,23 @@ defmodule QuizProjectWeb.PlansLiveTest do
     end
   end
 
+  describe "pausa ao terminar na execução" do
+    test "a pílula liga e desliga a parada só nesta execução", %{conn: conn, user: user} do
+      plan = plan_for(user)
+      {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/run")
+      render_hook(view, "play", %{})
+
+      assert has_element?(view, ~s(#run-pause-at-end[aria-pressed="false"]), "Segue direto")
+
+      view |> element("#run-pause-at-end") |> render_click()
+      assert has_element?(view, ~s(#run-pause-at-end[aria-pressed="true"]), "Pausa ao terminar")
+      refute Map.has_key?(QuizProject.Plans.Tree.find(saved_tree(plan), "foco"), "pause_at_end")
+
+      view |> element("#run-focus-open") |> render_click()
+      assert has_element?(view, ~s(#focus-pause-at-end[aria-pressed="true"]))
+    end
+  end
+
   describe "duplicar" do
     test "bloco tem Duplicar no menu e a cópia leva os filhos", %{conn: conn, user: user} do
       plan = plan_for(user)

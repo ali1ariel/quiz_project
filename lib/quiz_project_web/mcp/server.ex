@@ -28,7 +28,8 @@ defmodule QuizProjectWeb.Mcp.Server do
   create_habit, archive_habit; marque um hábito como feito com set_activity_status na \
   today_activity dele. Retrospectiva: get_day_summary e get_category_summary.
   - Cronômetros: planos de cronômetros em blocos repetíveis. \
-  Ferramentas: list_plans, export_plan, import_plan, list_plan_sessions (execuções e desfechos).
+  Ferramentas: list_plans, export_plan, import_plan, update_plan, set_plan_archived, \
+  list_plan_sessions (execuções e desfechos), get_plan_session (etapas e pausas de uma execução).
   - Estudo: livros EPUB com progresso de leitura (list_books, get_book com os capítulos) e \
   desempenho em quizzes (get_quiz_performance).
   - Quizzes: criação, edição, validação e publicação. Ferramentas: list_quizzes e demais *_quiz*.

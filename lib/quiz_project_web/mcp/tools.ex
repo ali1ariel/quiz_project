@@ -92,10 +92,10 @@ defmodule QuizProjectWeb.Mcp.Tools do
   @tools %{
     "list_plans" => %{
       description:
-        "Lista os planos de cronômetros do usuário (sem os arquivados), com o id " <>
-          "necessário para exportar.",
+        "Lista os planos de cronômetros do usuário, com o id necessário para exportar. " <>
+          "Sem os arquivados; com archived=true, só eles.",
       scope: nil,
-      properties: %{},
+      properties: %{"archived" => %{type: "boolean"}},
       required: []
     },
     "export_plan" => %{
@@ -304,8 +304,13 @@ defmodule QuizProjectWeb.Mcp.Tools do
     end
   end
 
-  defp run("list_plans", _args, user) do
-    ok(%{plans: user |> plan_owner() |> Plans.list_plans() |> Enum.map(&Serializer.plan/1)})
+  defp run("list_plans", args, user) do
+    list =
+      if args["archived"] == true,
+        do: &Plans.list_archived_plans/1,
+        else: &Plans.list_plans/1
+
+    ok(%{plans: user |> plan_owner() |> list.() |> Enum.map(&Serializer.plan/1)})
   end
 
   defp run("export_plan", %{"plan_id" => id}, user) do

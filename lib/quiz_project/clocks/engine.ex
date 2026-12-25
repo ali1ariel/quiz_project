@@ -188,7 +188,14 @@ defmodule QuizProject.Clocks.Engine do
   """
   @spec reset(clock(), DateTime.t()) :: {:ok, transition()}
   def reset(_clock, _now) do
-    {:ok, %{status: :idle, accumulated_ms: 0, running_since: nil, auto_pause_at_ms: nil}}
+    {:ok,
+     %{
+       status: :idle,
+       accumulated_ms: 0,
+       running_since: nil,
+       auto_pause_at_ms: nil,
+       pause_overrides: %{}
+     }}
   end
 
   @doc """
@@ -234,6 +241,7 @@ defmodule QuizProject.Clocks.Engine do
       elapsed_ms: elapsed,
       remaining_ms: remaining,
       server_now: now,
+      pause_overrides: Map.get(clock, :pause_overrides) || %{},
       running_since: running_since,
       accumulated_ms: accumulated,
       name: Map.get(clock, :name),

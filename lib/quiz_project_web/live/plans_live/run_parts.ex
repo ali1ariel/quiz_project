@@ -132,6 +132,8 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
 
       <.ring loc={@loc} />
 
+      <.pause_pill :if={@loc.index + 1 < @step_count} id="run-pause-at-end" step={@loc.step} />
+
       <div id="run-controls" class="flex items-center gap-5 sm:gap-6">
         <button
           id="run-prev"
@@ -204,6 +206,47 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
         <span class="font-mono text-lg font-semibold tabular-nums">{Duration.short(item.duration_ms)}</span>
       </div>
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :step, :map, required: true
+  attr :focus, :boolean, default: false, doc: "sobre o fundo colorido do modo foco"
+
+  # Vale só para esta ocorrência: o plano e as outras voltas não mudam.
+  defp pause_pill(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      phx-click="toggle_pause_at_end"
+      phx-value-index={@step.index}
+      aria-pressed={to_string(@step.pause_at_end)}
+      class={[
+        "inline-flex min-h-11 items-center gap-2.5 rounded-full border-2 px-[18px] text-sm font-semibold transition active:scale-95 focus-visible:outline-3 focus-visible:outline-offset-3",
+        @focus && "mt-3 focus-visible:outline-white",
+        @focus && @step.pause_at_end && "border-white bg-white text-(color:--c)",
+        @focus && !@step.pause_at_end && "border-white/50 bg-black/20 text-white",
+        !@focus && "focus-visible:outline-primary",
+        !@focus && @step.pause_at_end && "border-primary bg-primary/10 text-primary",
+        !@focus && !@step.pause_at_end && "border-base-300 opacity-75 hover:opacity-100"
+      ]}
+      style={@focus && vars(@step.color)}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        class="size-5"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 12h9M8.5 8l4 4-4 4M16.5 6v12M21 6v12" />
+      </svg>
+      {if @step.pause_at_end, do: "Pausa ao terminar", else: "Segue direto"}
+    </button>
     """
   end
 
@@ -647,6 +690,12 @@ defmodule QuizProjectWeb.PlansLive.RunParts do
           >
           </div>
         </div>
+        <.pause_pill
+          :if={@loc.index + 1 < @step_count}
+          id="focus-pause-at-end"
+          step={@loc.step}
+          focus
+        />
       </div>
 
       <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">

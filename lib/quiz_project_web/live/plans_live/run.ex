@@ -34,9 +34,8 @@ defmodule QuizProjectWeb.PlansLive.Run do
        |> assign(
          page_title: plan.name,
          plan: plan,
-         steps: steps,
+         plan_steps: steps,
          total_ms: total,
-         queue: Progress.queue(steps),
          segments: segments(steps),
          sound?: true,
          wake?: true,
@@ -72,10 +71,14 @@ defmodule QuizProjectWeb.PlansLive.Run do
     Enum.map(steps, &%{index: &1.index, color: &1.color, duration_ms: &1.duration_ms})
   end
 
+  # `plan_steps` é o plano; `steps` leva por cima as escolhas de pausa da execução.
   defp put_snapshot(socket, snapshot) do
-    steps = socket.assigns.steps
+    steps =
+      Progress.apply_pause_overrides(socket.assigns.plan_steps, snapshot.pause_overrides)
 
     assign(socket,
+      steps: steps,
+      queue: Progress.queue(steps),
       snapshot: snapshot,
       status: snapshot.status,
       finished_run: finished_run(snapshot),
@@ -95,6 +98,15 @@ defmodule QuizProjectWeb.PlansLive.Run do
   def handle_event("play", _params, socket), do: command(socket, &Run.play/1)
   def handle_event("pause", _params, socket), do: command(socket, &Clocks.pause/1)
   def handle_event("conclude", _params, socket), do: command(socket, &Clocks.conclude/1)
+
+  def handle_event("toggle_pause_at_end", %{"index" => index}, socket) do
+    with {i, ""} <- Integer.parse(index),
+         %{} = step <- Enum.at(socket.assigns.steps, i) do
+      command(socket, &Run.set_pause(&1, i, not step.pause_at_end))
+    else
+      _ -> {:noreply, socket}
+    end
+  end
 
   def handle_event("reset", _params, socket) do
     socket = assign(socket, queue_open?: false)
