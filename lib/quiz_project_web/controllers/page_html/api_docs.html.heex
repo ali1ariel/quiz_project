@@ -1706,6 +1706,18 @@
               Importa um plano (argumento <code>data</code>, um objeto com o PlanDocument, não uma string).
               Exemplo: <code phx-no-curly-interpolation>{"name": "import_plan", "arguments": {"data": {"format": "quiz_project.plan", "version": 1, …}}}</code>.
             </:field>
+            <:field name="update_plan" type="só MCP" presence="plans:write">
+              Edita um plano (<code>plan_id</code> e o que mudar: <code>name</code>, <code>description</code>, <code>tree</code>, <code>sounds</code>).
+            </:field>
+            <:field name="set_plan_archived" type="só MCP" presence="plans:write">
+              Arquiva ou desarquiva (<code>plan_id</code>, <code>archived</code>). Os arquivados saem em <code>list_plans</code> com <code>archived: true</code>.
+            </:field>
+            <:field name="list_plan_sessions" type="só MCP" presence="token válido">
+              Execuções de um plano, com horários e desfecho.
+            </:field>
+            <:field name="get_plan_session" type="só MCP" presence="token válido">
+              Etapas, pausas e totais de uma execução encerrada (<code>plan_id</code>, <code>session_id</code>).
+            </:field>
           </.api_fields>
         </div>
 

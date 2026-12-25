@@ -124,6 +124,78 @@ defmodule QuizProject.Clocks do
   end
 
   @doc """
+  Grava se a etapa `step_index` para ao terminar, só neste contador, e rearma a
+  próxima parada com `next_pause.(escolhas, decorrido)`. Não muda o andamento
+  nem gera evento no histórico. Contador finalizado devolve `{:error, :finished}`.
+  """
+  def put_pause_override(id, step_index, pause?, next_pause, opts \\ [])
+      when is_integer(step_index) and is_boolean(pause?) and is_function(next_pause, 2) do
+    now = Keyword.get(opts, :now, now())
+
+    Repo.transaction(fn ->
+      lock(id)
+
+      with {:ok, clock} <- get_clock(id),
+           {clock, pending} = settle_locked(clock, now),
+           {:ok, updated, notifications} <-
+             write_pause_override(clock, step_index, pause?, next_pause, now) do
+        {updated, pending ++ notifications}
+      else
+        {:error, error} -> Repo.rollback(error)
+      end
+    end)
+    |> case do
+      {:ok, {clock, notifications}} ->
+        Ash.Notifier.notify(notifications)
+        snapshot = Engine.snapshot(clock, now)
+        Notifier.broadcast_updated(snapshot)
+
+        if clock.status == :finished, do: {:error, :finished}, else: {:ok, snapshot}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  # Grava uma parada ou fim já vencido antes de mexer nas escolhas, para eles não
+  # serem desfeitos. Só dentro de uma transação que já travou a linha.
+  defp settle_locked(clock, now) do
+    case Engine.pending(clock, now) do
+      {kind, attrs} when kind in [:finished, :auto_paused] ->
+        {:ok, updated, notifications} = persist(clock, attrs, now)
+        {updated, notifications}
+
+      :unchanged ->
+        {clock, []}
+    end
+  end
+
+  defp write_pause_override(%{status: :finished} = clock, _index, _pause?, _next_pause, _now),
+    do: {:ok, clock, []}
+
+  defp write_pause_override(clock, step_index, pause?, next_pause, now) do
+    overrides = Map.put(clock.pause_overrides, Integer.to_string(step_index), pause?)
+    at = next_pause.(overrides, Engine.elapsed_ms(clock, now))
+
+    clock
+    |> Ash.Changeset.for_update(
+      :set_pause_overrides,
+      %{pause_overrides: overrides, auto_pause_at_ms: at},
+      authorize?: false
+    )
+    |> Ash.update(return_notifications?: true)
+  end
+
+  # `FOR UPDATE` até o fim da transação: dois aparelhos mexendo no mesmo contador
+  # entram um de cada vez, e o segundo lê o que o primeiro gravou.
+  defp lock(id) do
+    Clock
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.lock(:for_update)
+    |> Ash.read(authorize?: false)
+  end
+
+  @doc """
   Conclui o contador agora, mesmo antes do fim: fecha a sessão como
   `:concluded` com o decorrido real. Só vale em `running` ou `paused`.
   """
@@ -249,6 +321,8 @@ defmodule QuizProject.Clocks do
     now = Keyword.get(opts, :now, now())
 
     Repo.transaction(fn ->
+      lock(id)
+
       case get_clock(id) do
         {:ok, clock} ->
           case apply_transition(fun, clock, now, opts) do

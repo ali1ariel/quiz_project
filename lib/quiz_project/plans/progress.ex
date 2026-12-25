@@ -56,6 +56,19 @@ defmodule QuizProject.Plans.Progress do
   end
 
   @doc """
+  Etapas com as escolhas da execução por cima do plano: `overrides` é
+  `%{"índice" => boolean}` e só troca o `pause_at_end` das etapas citadas.
+  """
+  def apply_pause_overrides(steps, overrides) do
+    Enum.map(steps, fn step ->
+      case Map.fetch(overrides, Integer.to_string(step.index)) do
+        {:ok, pause?} -> %{step | pause_at_end: pause?}
+        :error -> step
+      end
+    end)
+  end
+
+  @doc """
   Fim da primeira etapa com pausa automática (`pause_at_end`) depois de
   `elapsed_ms`, ou `nil` se daqui até o fim do plano não há nenhuma. É o ponto
   em que a execução para sozinha e espera o play (ver `QuizProject.Plans.Run`).

@@ -24,7 +24,13 @@ defmodule QuizProject.Clocks.Clock do
     end
 
     update :sync_state do
-      accept [:status, :accumulated_ms, :running_since, :auto_pause_at_ms]
+      accept [:status, :accumulated_ms, :running_since, :auto_pause_at_ms, :pause_overrides]
+    end
+
+    # Liga ou desliga a parada de uma etapa sem mexer no andamento (por isso fora
+    # de `:sync_state`, que alimenta o histórico).
+    update :set_pause_overrides do
+      accept [:pause_overrides, :auto_pause_at_ms]
     end
 
     # Configuração do cronômetro simples; `Clocks.configure/2` só a permite parado.
@@ -69,6 +75,13 @@ defmodule QuizProject.Clocks.Clock do
     # cronômetro com `pause_at_end`); o cálculo é de `QuizProject.Clocks.Engine`.
     attribute :auto_pause_at_ms, :integer do
       constraints min: 0
+    end
+
+    # Escolhas feitas durante a execução: índice da etapa (texto) => para ao
+    # terminar? Vale só para este contador; o plano não muda.
+    attribute :pause_overrides, :map do
+      allow_nil? false
+      default %{}
     end
 
     # Só o cronômetro simples usa: título e cor de exibição (chave de `QuizProject.Plans.Palette`).

@@ -179,7 +179,8 @@ defmodule QuizProject.Clocks.EngineTest do
                status: :idle,
                accumulated_ms: 0,
                running_since: nil,
-               auto_pause_at_ms: nil
+               auto_pause_at_ms: nil,
+               pause_overrides: %{}
              }
     end
   end
