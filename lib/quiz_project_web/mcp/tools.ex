@@ -305,12 +305,14 @@ defmodule QuizProjectWeb.Mcp.Tools do
   end
 
   defp run("list_plans", args, user) do
-    list =
-      if args["archived"] == true,
-        do: &Plans.list_archived_plans/1,
-        else: &Plans.list_plans/1
+    case Map.get(args, "archived", false) do
+      archived? when is_boolean(archived?) ->
+        list = if archived?, do: &Plans.list_archived_plans/1, else: &Plans.list_plans/1
+        ok(%{plans: user |> plan_owner() |> list.() |> Enum.map(&Serializer.plan/1)})
 
-    ok(%{plans: user |> plan_owner() |> list.() |> Enum.map(&Serializer.plan/1)})
+      _ ->
+        validation(["archived precisa ser true ou false"])
+    end
   end
 
   defp run("export_plan", %{"plan_id" => id}, user) do

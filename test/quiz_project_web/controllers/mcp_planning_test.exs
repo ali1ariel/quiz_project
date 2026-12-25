@@ -434,6 +434,10 @@ defmodule QuizProjectWeb.McpPlanningTest do
       assert [_] = call_tool(conn, "list_plans")["structuredContent"]["plans"]
     end
 
+    test "list_plans recusa archived que não é booleano", %{conn: conn} do
+      assert call_tool(conn, "list_plans", %{"archived" => "true"})["isError"]
+    end
+
     test "get_plan_session traz etapas e pausas da execução encerrada", context do
       %{conn: conn, plan: plan} = context
       {:ok, run} = QuizProject.Plans.Run.start_over(plan, 420_000)
