@@ -7,77 +7,36 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   alias QuizProject.BodyMetrics
   alias QuizProject.BodyMetrics.Series
   alias QuizProject.Priorities.Clock
+  alias QuizProjectWeb.BodyMetricsLive.Data
 
-  import QuizProjectWeb.BodyMetricsLive.Charts
+  import QuizProjectWeb.BodyMetricsLive.Components
   import QuizProjectWeb.BodyMetricsLive.ImportModal
-
-  @presets [
-    {"7", "7 dias"},
-    {"30", "30 dias"},
-    {"90", "90 dias"},
-    {"all", "Tudo"},
-    {"custom", "Personalizado"}
-  ]
-
-  # Sem o peso, que é o total, as três somam 100%.
-  @lines [
-    {:fat_mass, "Massa gorda", "var(--bm-fat)", nil},
-    {:muscle_mass, "Massa muscular", "var(--bm-muscle)", nil},
-    {:bone, "Massa óssea", "var(--bm-bone)", "6 4"},
-    {:weight, "Peso", "var(--bm-weight)", "2 4"}
-  ]
-
-  # {campo, nome, unidade, casas decimais}
-  @cards [
-    {:bmr, "TMB", "kcal", 0},
-    {:metabolic_age, "Idade metabólica", "anos", 0},
-    {:visceral_fat, "Gordura visceral", "", 0},
-    {:bmi, "IMC", "", 1},
-    {:subcutaneous_fat, "Gordura subcutânea", "%", 1},
-    {:water, "Água corporal", "%", 1},
-    {:protein, "Proteína", "%", 1}
-  ]
-
-  # A balança só registra inteiros: a média mostraria valores que não existem.
-  @whole_numbers [:visceral_fat, :metabolic_age]
-
-  @details [
-    {:fat_mass, "Massa gorda", "kg", 2},
-    {:muscle_mass, "Massa muscular", "kg", 2},
-    {:bone, "Massa óssea", "kg", 1},
-    {:body_fat, "Gordura corporal", "%", 1},
-    {:visceral_fat, "Gordura visceral", "", 0},
-    {:subcutaneous_fat, "Gordura subcutânea", "%", 1},
-    {:subcutaneous_mass, "Gordura subcutânea", "kg", 2},
-    {:muscle, "Taxa muscular", "%", 1},
-    {:protein, "Proteína", "%", 1},
-    {:water, "Água corporal", "%", 1},
-    {:bmr, "TMB", "kcal", 0},
-    {:metabolic_age, "Idade metabólica", "anos", 0},
-    {:weight, "Peso", "kg", 1},
-    {:bmi, "IMC", "", 1}
-  ]
+  import QuizProjectWeb.BodyMetricsLive.Period
 
   @history_size 4
+  @sections ~w(masses body metabolism history)
 
   @impl true
   def mount(_params, _session, socket) do
-    today = Clock.today()
-
     {:ok,
      socket
      |> assign(
        page_title: "Saúde",
        preset: "all",
-       from: Date.add(today, -55),
-       to: today,
+       from: nil,
+       to: nil,
+       picker: nil,
        average?: true,
        unit: "kg",
        view: "lines",
        hidden: MapSet.new(),
-       cursor: nil,
-       open_id: nil,
-       all_history?: false
+       pinned: nil,
+       panel_open?: false,
+       openscale_open?: false,
+       open_sections: MapSet.new(["masses"]),
+       all_history?: false,
+       history_ids: MapSet.new(),
+       marked_id: nil
      )
      |> reset_import(false)
      |> stream_configure(:history, dom_id: &"body-metrics-entry-#{&1.id}")
@@ -92,22 +51,48 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   end
 
   @impl true
-  def handle_event("preset", %{"id" => id}, socket),
-    do: {:noreply, socket |> assign(preset: id, cursor: nil) |> refresh()}
+  def handle_event("preset", %{"id" => "custom"}, socket),
+    do: {:noreply, assign(socket, picker: new_picker(socket.assigns))}
 
-  def handle_event("range", %{"from" => from, "to" => to}, socket) do
-    {:noreply,
-     socket
-     |> assign(
-       from: parse_date(from, socket.assigns.from),
-       to: parse_date(to, socket.assigns.to),
-       cursor: nil
-     )
-     |> refresh()}
+  def handle_event("preset", %{"id" => id}, socket) when id in ~w(7 30 90 all),
+    do: {:noreply, socket |> assign(preset: id, picker: nil) |> reselect()}
+
+  def handle_event(
+        "picker_month",
+        %{"step" => step},
+        %{assigns: %{picker: %{} = picker}} = socket
+      )
+      when step in ~w(-1 1) do
+    month = Date.shift(picker.month, month: String.to_integer(step))
+    {:noreply, assign(socket, picker: %{picker | month: month})}
   end
 
-  def handle_event("toggle_average", _params, socket),
-    do: {:noreply, socket |> assign(average?: !socket.assigns.average?) |> refresh()}
+  def handle_event("picker_day", %{"date" => date}, %{assigns: %{picker: %{} = picker}} = socket) do
+    case Date.from_iso8601(date) do
+      {:ok, day} -> {:noreply, assign(socket, picker: pick_day(picker, day))}
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event(
+        "picker_apply",
+        _params,
+        %{assigns: %{picker: %{from: from} = picker}} = socket
+      )
+      when not is_nil(from),
+      do: {:noreply, apply_range(socket, from, picker.to || from)}
+
+  def handle_event("picker_cancel", _params, socket), do: {:noreply, assign(socket, picker: nil)}
+
+  def handle_event("range", %{"from" => from, "to" => to}, socket) do
+    case {Date.from_iso8601(from), Date.from_iso8601(to)} do
+      {{:ok, from}, {:ok, to}} -> {:noreply, apply_range(socket, from, to)}
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("average", %{"id" => id}, socket) when id in ~w(1 7),
+    do: {:noreply, socket |> assign(average?: id == "7") |> refresh()}
 
   def handle_event("unit", %{"id" => unit}, socket) when unit in ~w(pct kg),
     do: {:noreply, socket |> assign(unit: unit) |> refresh()}
@@ -124,27 +109,31 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
     {:noreply, socket |> assign(hidden: hidden) |> refresh()}
   end
 
-  def handle_event("cursor", %{"index" => index}, socket),
-    do: {:noreply, socket |> assign(cursor: String.to_integer(index)) |> refresh()}
+  def handle_event("pick", %{"index" => index}, socket) when is_integer(index),
+    do: {:noreply, pin(socket, Enum.at(socket.assigns.visible, index))}
 
-  def handle_event("pick", %{"x" => x}, %{assigns: %{visible: [_ | _]}} = socket) do
-    %{visible: visible, axis: layout} = socket.assigns
+  def handle_event("slide", %{"pos" => pos}, %{assigns: %{visible: [_ | _]}} = socket) do
+    {x, _} = Integer.parse(pos)
+    %{visible: visible, xs: xs} = socket.assigns
+    {m, _} = visible |> Enum.zip(xs) |> Enum.min_by(fn {_, at} -> abs(at - x) end)
 
-    {_m, index} =
-      visible |> Enum.with_index() |> Enum.min_by(fn {m, _} -> abs(Series.x(layout, m) - x) end)
-
-    {:noreply, socket |> assign(cursor: index) |> refresh()}
+    {:noreply, pin(socket, m)}
   end
 
-  def handle_event("pick", _params, socket), do: {:noreply, socket}
+  def handle_event("see", %{"id" => id}, socket),
+    do: {:noreply, pin(socket, Enum.find(socket.assigns.visible, &(&1.id == id)))}
 
-  def handle_event("toggle_entry", %{"id" => id}, socket) do
-    previous = socket.assigns.open_id
-    socket = assign(socket, open_id: if(previous != id, do: id))
+  def handle_event("toggle_panel", _params, socket),
+    do: {:noreply, assign(socket, panel_open?: !socket.assigns.panel_open?)}
 
-    # Itens de stream só redesenham quando reinseridos.
-    changed = Enum.filter(socket.assigns.visible, &(&1.id in [previous, id]))
-    {:noreply, Enum.reduce(changed, socket, &stream_insert(&2, :history, &1))}
+  def handle_event("toggle_openscale", _params, socket),
+    do: {:noreply, assign(socket, openscale_open?: !socket.assigns.openscale_open?)}
+
+  def handle_event("toggle_section", %{"id" => id}, socket) when id in @sections do
+    open = socket.assigns.open_sections
+    open = if id in open, do: MapSet.delete(open, id), else: MapSet.put(open, id)
+
+    {:noreply, assign(socket, open_sections: open)}
   end
 
   def handle_event("toggle_history", _params, socket) do
@@ -169,7 +158,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
         {:noreply,
          socket
          |> reset_import(false)
-         |> assign(cursor: nil)
+         |> assign(pinned: nil)
          |> load()
          |> put_flash(:info, imported_message(count))}
 
@@ -201,260 +190,126 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   defp imported_message(1), do: "1 medição importada."
   defp imported_message(count), do: "#{count} medições importadas."
 
-  defp parse_date(text, fallback) do
-    case Date.from_iso8601(text) do
-      {:ok, date} -> date
-      _ -> fallback
-    end
+  defp new_picker(%{preset: preset, from: from, to: to}) do
+    {from, to} = if preset == "custom", do: {from, to}, else: {nil, nil}
+    %{from: from, to: to, month: Date.beginning_of_month(to || Clock.today())}
   end
+
+  # Primeiro clique abre o intervalo; o segundo fecha; o terceiro recomeça.
+  defp pick_day(%{from: from, to: nil} = picker, day) when not is_nil(from) do
+    if Date.before?(day, from),
+      do: %{picker | from: day},
+      else: %{picker | to: day}
+  end
+
+  defp pick_day(picker, day), do: %{picker | from: day, to: nil}
+
+  defp apply_range(socket, from, to) do
+    {from, to} = if Date.after?(from, to), do: {to, from}, else: {from, to}
+
+    socket
+    |> assign(preset: "custom", from: from, to: to, picker: nil)
+    |> reselect()
+  end
+
+  # Mudou o intervalo: a data marcada volta para a mais recente.
+  defp reselect(socket), do: socket |> assign(pinned: nil) |> refresh()
 
   defp load(socket) do
     measurements = BodyMetrics.list_measurements(socket.assigns.current_user)
-    socket |> assign(measurements: measurements) |> refresh()
+
+    socket
+    |> assign(measurements: measurements, measured: MapSet.new(measurements, &Data.local_date/1))
+    |> refresh()
   end
 
-  # Recalcula tudo o que depende do intervalo e dos controles.
+  # Recalcula o que depende do intervalo e dos controles.
   defp refresh(socket) do
-    %{measurements: all, cursor: cursor} = a = socket.assigns
-    visible = Enum.filter(all, &in_range?(local_date(&1), a))
+    %{measurements: all} = a = socket.assigns
+    visible = Enum.filter(all, &in_range?(Data.local_date(&1), a))
     layout = Series.layout(visible)
-    last_index = max(length(visible) - 1, 0)
-    index = min(cursor || last_index, last_index)
-    row = Enum.at(visible, index)
 
     socket
     |> assign(
       visible: visible,
       axis: layout,
-      index: index,
-      row: row,
-      cursor_x: row && Series.x(layout, row),
+      xs: Enum.map(visible, &Float.round(Series.x(layout, &1) / 1, 1)),
+      start: Data.start_values(visible),
       x_labels: x_labels(visible),
-      masses: masses(visible, all, layout, row, a),
-      cards: cards(visible, all, layout, row, a.average?)
+      masses: Data.masses(visible, all, layout, a),
+      cards: Data.cards(visible, all, layout, a.average?)
     )
+    |> select()
     |> stream_history()
+  end
+
+  # Recalcula o que depende só da data marcada.
+  defp select(socket) do
+    %{visible: visible, pinned: pinned, start: start, xs: xs} = socket.assigns
+    last = length(visible) - 1
+    index = Enum.find_index(visible, &(&1.id == pinned)) || last
+    row = if index >= 0, do: Enum.at(visible, index)
+
+    assign(socket,
+      row: row,
+      marked_id: row && row.id,
+      selected: Data.selected(row, start, last > 0),
+      slices: Data.slices(row),
+      cursor_x: row && Enum.at(xs, index)
+    )
+  end
+
+  defp pin(socket, nil), do: socket
+
+  defp pin(socket, measurement) do
+    previous = socket.assigns.marked_id
+    socket = socket |> assign(pinned: measurement.id) |> select()
+
+    # Itens de stream só redesenham quando reinseridos.
+    socket.assigns.visible
+    |> Enum.filter(&(&1.id in [previous, measurement.id] and &1.id in socket.assigns.history_ids))
+    |> Enum.reduce(socket, &stream_insert(&2, :history, &1))
   end
 
   # O mais recente primeiro; só os últimos, até pedirem todos.
   defp stream_history(%{assigns: %{visible: visible, all_history?: all?}} = socket) do
     entries = Enum.reverse(visible)
     entries = if all?, do: entries, else: Enum.take(entries, @history_size)
-    stream(socket, :history, entries, reset: true)
+
+    socket
+    |> assign(history_ids: MapSet.new(entries, & &1.id))
+    |> stream(:history, entries, reset: true)
   end
 
   defp in_range?(date, %{preset: "all"}), do: date != nil
 
   defp in_range?(date, %{preset: "custom", from: from, to: to}),
-    do: Date.compare(date, from) != :lt and Date.compare(date, to) != :gt
+    do: not Date.before?(date, from) and not Date.after?(date, to)
 
   defp in_range?(date, %{preset: days}),
     do: Date.diff(Clock.today(), date) < String.to_integer(days)
 
-  defp masses(visible, all, layout, row, %{hidden: hidden, unit: unit, view: view} = a) do
-    # O peso é o total: não entra na pilha, e em % seria sempre 100.
-    available =
-      if unit == "pct" or view == "stacked",
-        do: Enum.reject(@lines, &match?({:weight, _, _, _}, &1)),
-        else: @lines
-
-    shown = Enum.reject(available, fn {key, _, _, _} -> Atom.to_string(key) in hidden end)
-
-    items =
-      Enum.map(available, fn {key, name, color, _} ->
-        id = Atom.to_string(key)
-        value = row && mass(row, key, unit)
-        %{id: id, name: name, color: color, on?: id not in hidden, value: value}
-      end)
-
-    drawing =
-      if view == "stacked",
-        do: stacked(shown, visible, all, layout, unit, a.average?),
-        else: lines(shown, visible, all, layout, unit, a.average?)
-
-    Map.put(drawing, :items, items)
-  end
-
-  defp mass(m, key, "kg"), do: Series.value(m, key)
-
-  defp mass(m, key, "pct") do
-    case Series.value(m, key) do
-      nil -> nil
-      kg -> kg / m.weight * 100
-    end
-  end
-
-  defp lines(shown, visible, all, layout, unit, average?) do
-    series =
-      Enum.map(shown, fn {key, _, color, dash} ->
-        {Series.points(visible, all, &mass(&1, key, unit), average?), color, dash}
-      end)
-
-    scale = Series.scale(for({points, _, _} <- series, {_, v} <- points, do: v), 7, 0.1)
-
-    paths =
-      Enum.map(series, fn {points, color, dash} ->
-        %{
-          path: Series.line_path(points, layout, scale),
-          dots: Series.dots_path(points, layout, scale),
-          color: color,
-          dash: dash
-        }
-      end)
-
-    bridges =
-      Enum.map_join(series, fn {points, _, _} -> Series.bridge_path(points, layout, scale) end)
-
-    %{scale: scale, lines: paths, areas: [], bridges: bridges}
-  end
-
-  # Só entram as medições com todas as camadas visíveis.
-  defp stacked(shown, visible, all, layout, unit, average?) do
-    complete? = fn m -> Enum.all?(shown, fn {key, _, _, _} -> Series.value(m, key) end) end
-    full = Enum.filter(all, complete?)
-    measured = if shown == [], do: [], else: Enum.filter(visible, complete?)
-
-    values =
-      Enum.map(shown, fn {key, _, _, _} ->
-        measured
-        |> Series.points(full, &mass(&1, key, unit), average?)
-        |> Enum.map(&elem(&1, 1))
-      end)
-
-    stacks = Enum.zip(measured, Enum.zip_with(values, & &1))
-    top = stacks |> Enum.map(fn {_, v} -> Enum.sum(v) end) |> Enum.max(fn -> 100 end)
-    max = if unit == "kg", do: ceil((top - 0.5) / 10) * 10, else: 100
-    step = if unit == "kg", do: 10, else: 20
-    scale = %{low: 0, high: max, marks: Enum.to_list(0..max//step)}
-
-    areas =
-      stacks
-      |> Series.area_paths(layout, scale)
-      |> Enum.zip_with(shown, fn path, {_, _, color, _} -> %{path: path, color: color} end)
-
-    %{
-      scale: scale,
-      lines: [],
-      areas: areas,
-      bridges: Series.area_bridge_path(stacks, layout, scale)
-    }
-  end
-
-  defp cards(visible, all, layout, row, average?) do
-    Enum.map(@cards, fn {key, name, unit, decimals} ->
-      raw = for m <- visible, v = Series.value(m, key), v != nil, do: v
-      scale = Series.scale(raw, 3, if(decimals == 0, do: 1, else: 0.1))
-      smooth? = average? and key not in @whole_numbers
-      points = Series.points(visible, all, &Series.value(&1, key), smooth?)
-
-      %{
-        key: key,
-        name: name,
-        value: format(row && Series.value(row, key), unit, decimals),
-        note: row && key == :subcutaneous_fat && subcutaneous_note(row),
-        delta: delta(raw, unit, decimals),
-        scale: scale,
-        path: Series.line_path(points, layout, scale),
-        bridges: Series.bridge_path(points, layout, scale),
-        dots: Series.dots_path(points, layout, scale)
-      }
-    end)
-  end
-
-  defp subcutaneous_note(row) do
-    case Series.value(row, :subcutaneous_mass) do
-      nil ->
-        nil
-
-      kg ->
-        format(kg, "kg", 2) <>
-          if(Series.estimated_subcutaneous?(row), do: " · estimado", else: "")
-    end
-  end
-
-  defp delta([first, _ | _] = values, unit, decimals) do
-    diff = List.last(values) - first
-
-    sign =
-      cond do
-        diff > 0 -> "+"
-        diff < 0 -> "−"
-        true -> "±"
-      end
-
-    unit = if unit == "%", do: "p.p.", else: unit
-    "#{sign}#{format(abs(diff), unit, decimals)} no intervalo"
-  end
-
-  defp delta(_values, _unit, _decimals), do: nil
-
-  defp format(nil, _unit, _decimals), do: "—"
-
-  defp format(value, unit, decimals) do
-    text =
-      (value / 1)
-      |> :erlang.float_to_binary(decimals: decimals)
-      |> String.replace(".", ",")
-
-    if unit == "", do: text, else: "#{text} #{unit}"
-  end
-
-  defp local(m), do: DateTime.add(m.measured_at, -3, :hour)
-  defp local_date(m), do: m |> local() |> DateTime.to_date()
-  defp day_month(m), do: Calendar.strftime(local(m), "%d/%m")
-  defp date_time(m), do: Calendar.strftime(local(m), "%d/%m/%Y %H:%M")
-
   defp x_labels([]), do: []
-  defp x_labels(visible), do: [day_month(hd(visible)), day_month(List.last(visible))]
-
-  defp range_label(visible) do
-    case length(visible) do
-      0 -> "Nenhuma medição no intervalo"
-      1 -> "1 medição"
-      n -> "#{n} medições"
-    end
-  end
-
-  defp pill(active?) do
-    [
-      "min-h-11 rounded-full border px-4 text-sm font-semibold transition",
-      if(active?,
-        do: "border-primary bg-primary text-primary-content",
-        else: "border-base-300 bg-base-100 hover:border-primary"
-      )
-    ]
-  end
-
-  attr :id, :string, required: true
-  attr :index, :integer, required: true
-  attr :visible, :list, required: true
-  attr :row, :map, required: true
-
-  defp slider(assigns) do
-    ~H"""
-    <form id={@id} phx-change="cursor" class="space-y-1">
-      <span class="text-sm font-semibold">Valores em {date_time(@row)}</span>
-      <input
-        type="range"
-        name="index"
-        min="0"
-        max={length(@visible) - 1}
-        value={@index}
-        aria-label="Data lida nos gráficos"
-        class="h-8 w-full accent-primary"
-      />
-    </form>
-    """
-  end
+  defp x_labels(visible), do: [Data.day_month(hd(visible)), Data.day_month(List.last(visible))]
 
   @impl true
   def render(assigns) do
+    custom? = assigns.preset == "custom"
+
     assigns =
       assign(assigns,
-        presets: @presets,
-        details: @details,
-        history_size: @history_size
+        history_size: @history_size,
+        count: length(assigns.visible),
+        latest: List.last(assigns.visible),
+        date: assigns.row && Data.date_time(assigns.row),
+        since: match?([_, _ | _], assigns.visible) && Data.day_month(hd(assigns.visible)),
+        range: custom? && Data.range_label(assigns.from, assigns.to),
+        body_cards: Enum.map(Data.body_cards(), &assigns.cards[&1]),
+        metabolism_cards: Enum.map(Data.metabolism_cards(), &assigns.cards[&1])
       )
+
+    # `false` não serve como atributo ausente nos componentes.
+    assigns = assign(assigns, since: assigns.since || nil, range: assigns.range || nil)
 
     ~H"""
     <Layouts.app
@@ -464,267 +319,169 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
       active_nav={:body_metrics}
     >
       <div class="body-metrics mx-auto max-w-6xl space-y-4">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <div>
+        <header class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0 max-md:flex-1">
             <h1 class="text-2xl font-bold tracking-tight">Saúde</h1>
-            <p :if={@measurements != []} class="opacity-60">
-              Última medição em {day_month(List.last(@measurements))}
-            </p>
+            <%= if @measurements != [] do %>
+              <p :if={!@range && @latest} class="text-xs opacity-60 md:text-sm">
+                <span class="hidden md:inline">Última medição em </span>{Data.date_time(@latest)} · {Data.count_label(
+                  @count
+                )}
+              </p>
+              <p :if={@range} class="hidden text-sm md:block">
+                <span class="opacity-60">{Data.count_label(@count)} · </span>
+                <.range_button id="body-metrics-range-desktop" range={@range} />
+              </p>
+            <% end %>
           </div>
-          <button
-            type="button"
-            id="body-metrics-import-open"
-            phx-click="open_import"
-            class="min-h-11 rounded-full bg-primary px-5 text-sm font-semibold text-primary-content transition hover:brightness-110"
-          >
-            Importar medições
-          </button>
-        </div>
 
-        <div
-          :if={@measurements == []}
-          id="body-metrics-empty"
-          class="rounded-2xl border border-dashed border-base-300 p-10 text-center"
+          <div :if={@measurements != []} class="max-md:order-3 max-md:w-full md:ml-auto">
+            <.period preset={@preset} picker={@picker} measured={@measured} />
+          </div>
+
+          <div :if={@measurements != []} class="flex gap-2">
+            <button
+              :if={@row}
+              type="button"
+              id="body-metrics-panel-open"
+              phx-click="toggle_panel"
+              aria-expanded={to_string(@panel_open?)}
+              aria-label="Todas as medidas"
+              title="Todas as medidas"
+              class="flex size-11 items-center justify-center rounded-full border border-primary text-primary transition hover:bg-primary/10 aria-expanded:bg-primary aria-expanded:text-primary-content"
+            >
+              <.icon name="hero-list-bullet" class="size-5" />
+            </button>
+            <button
+              type="button"
+              id="body-metrics-import-open"
+              phx-click="open_import"
+              aria-label="Importar medições"
+              title="Importar medições"
+              class="flex size-11 items-center justify-center rounded-full bg-primary text-primary-content transition hover:brightness-110"
+            >
+              <.icon name="hero-arrow-up-tray" class="size-5" />
+            </button>
+          </div>
+        </header>
+
+        <.empty_state :if={@measurements == []} />
+
+        <p
+          :if={@measurements != [] and @visible == []}
+          id="body-metrics-empty-range"
+          class="rounded-2xl border border-dashed border-base-300 p-10 text-center opacity-60"
         >
-          Nenhuma medição ainda. Importe um CSV para começar.
-        </div>
+          Nenhuma medição no intervalo.
+        </p>
 
-        <%= if @measurements != [] do %>
-          <div class="space-y-2">
-            <div role="group" aria-label="Intervalo" class="flex flex-wrap gap-1.5">
-              <button
-                :for={{id, label} <- @presets}
-                type="button"
-                id={"body-metrics-preset-#{id}"}
-                phx-click="preset"
-                phx-value-id={id}
-                aria-pressed={to_string(@preset == id)}
-                class={pill(@preset == id)}
+        <%= if @row do %>
+          <div class={[
+            "lg:grid lg:gap-4",
+            @panel_open? && "lg:grid-cols-[minmax(0,1fr)_20rem]"
+          ]}>
+            <div class="min-w-0 space-y-4">
+              <.tiles selected={@selected} since={@since} />
+              <.summary_list selected={@selected} since={@since} count={@count} range={@range} />
+
+              <p
+                :if={@count == 1}
+                id="body-metrics-single"
+                class="rounded-2xl border border-dashed border-base-300 px-4 py-8 text-center opacity-60"
               >
-                {label}
-              </button>
+                O gráfico aparece a partir da segunda medição.
+              </p>
+
+              <section
+                :if={@count > 1}
+                id="body-metrics-masses"
+                class={[
+                  "md:rounded-2xl md:border md:border-base-300 md:bg-base-200 md:p-4",
+                  "masses" not in @open_sections &&
+                    "max-md:rounded-2xl max-md:border max-md:border-base-300 max-md:bg-base-200"
+                ]}
+              >
+                <.section_toggle
+                  id="masses"
+                  open={"masses" in @open_sections}
+                  title="Massas e peso"
+                  hint="Gordura, músculo, osso e peso"
+                />
+                <div class={["masses" not in @open_sections && "max-md:hidden"]}>
+                  <.masses_chart
+                    masses={@masses}
+                    selected={@selected}
+                    unit={@unit}
+                    view={@view}
+                    average?={@average?}
+                    cursor_x={@cursor_x}
+                    xs={@xs}
+                    x_labels={@x_labels}
+                    date={@date}
+                    visible={@visible}
+                    start={@start}
+                    holes?={@axis.holes != []}
+                  />
+                </div>
+              </section>
             </div>
-            <form
-              :if={@preset == "custom"}
-              id="body-metrics-range"
-              phx-change="range"
-              class="flex flex-wrap gap-2"
-            >
-              <.input type="date" name="from" value={@from} label="De" />
-              <.input type="date" name="to" value={@to} label="até" />
-            </form>
-            <p class="text-xs opacity-60">{range_label(@visible)}</p>
-            <.input
-              type="checkbox"
-              id="body-metrics-average"
-              name="average"
-              label="Média de 7 dias"
-              checked={@average?}
-              phx-click="toggle_average"
+
+            <.measures_panel
+              :if={@panel_open?}
+              selected={@selected}
+              slices={@slices}
+              date={@date}
+              since={@since}
+              range={@range}
             />
-          </div>
-        <% end %>
-
-        <%= if @visible != [] do %>
-          <section class="space-y-3 rounded-2xl border border-base-300 bg-base-100 p-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="font-semibold">Massas e peso</h2>
-              <div class="flex flex-wrap gap-3">
-                <div role="group" aria-label="Visualização" class="flex gap-1.5">
-                  <button
-                    :for={{id, label} <- [{"lines", "Linhas"}, {"stacked", "Composição"}]}
-                    type="button"
-                    id={"body-metrics-view-#{id}"}
-                    phx-click="view"
-                    phx-value-id={id}
-                    aria-pressed={to_string(@view == id)}
-                    class={pill(@view == id)}
-                  >
-                    {label}
-                  </button>
-                </div>
-                <div role="group" aria-label="Unidade" class="flex gap-1.5">
-                  <button
-                    :for={{id, label} <- [{"kg", "kg"}, {"pct", "%"}]}
-                    type="button"
-                    id={"body-metrics-unit-#{id}"}
-                    phx-click="unit"
-                    phx-value-id={id}
-                    aria-pressed={to_string(@unit == id)}
-                    class={pill(@unit == id)}
-                  >
-                    {label}
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div role="group" aria-label="Séries do gráfico" class="flex flex-wrap gap-1.5">
-              <button
-                :for={item <- @masses.items}
-                type="button"
-                id={"body-metrics-line-#{item.id}"}
-                phx-click="toggle_line"
-                phx-value-id={item.id}
-                aria-pressed={to_string(item.on?)}
-                class="flex min-h-11 items-center gap-2 rounded-full border px-3 transition hover:brightness-95"
-                style={"border-color: #{if item.on?, do: item.color, else: "var(--color-base-300)"}"}
-              >
-                <span
-                  class="size-3 flex-none rounded-sm border-2"
-                  style={"border-color: #{item.color}; background: #{if item.on?, do: item.color, else: "transparent"}"}
-                ></span>
-                <span class="text-xs opacity-60">{item.name}</span>
-                <span class="text-sm font-bold tabular-nums">
-                  {if @unit == "kg",
-                    do: format(item.value, "kg", 2),
-                    else: format(item.value, "%", 1)}
-                </span>
-              </button>
-            </div>
-            <.chart
-              id="body-metrics-masses-chart"
-              label="Massas e peso ao longo do tempo"
-              height="h-[23.4rem]"
-              scale={@masses.scale}
-              cursor={@cursor_x}
-              x_labels={@x_labels}
-              pickable
-            >
-              <path
-                :for={area <- @masses.areas}
-                d={area.path}
-                data-series="area"
-                style={"fill: #{area.color}"}
-                fill-opacity="0.8"
-                class="stroke-base-100"
-                vector-effect="non-scaling-stroke"
-              />
-              <path
-                :for={line <- @masses.lines}
-                d={line.path}
-                data-series="line"
-                fill="none"
-                style={"stroke: #{line.color}"}
-                stroke-width="2.2"
-                stroke-dasharray={line.dash}
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                vector-effect="non-scaling-stroke"
-              />
-              <path
-                :for={line <- @masses.lines}
-                d={line.dots}
-                fill="none"
-                style={"stroke: #{line.color}"}
-                stroke-width="4"
-                stroke-linecap="round"
-                vector-effect="non-scaling-stroke"
-              />
-              <path
-                d={@masses.bridges}
-                data-series="bridge"
-                fill="none"
-                class="stroke-base-content/25"
-                stroke-width="1.5"
-                vector-effect="non-scaling-stroke"
-              />
-            </.chart>
-            <p
-              :if={@axis.holes != []}
-              id="body-metrics-legend-gap"
-              class="flex items-center gap-2 text-xs opacity-60"
-            >
-              <span class="h-px w-4 bg-base-content/40"></span> (sem dados)
-            </p>
-            <.slider id="body-metrics-slider-masses" index={@index} visible={@visible} row={@row} />
-          </section>
-
-          <div class="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3 lg:grid-cols-4">
-            <section
-              :for={card <- @cards}
-              id={"body-metrics-card-#{card.key}"}
-              class="min-w-0 rounded-2xl border border-base-300 bg-base-100 p-3"
-            >
-              <h2 class="text-xs font-semibold opacity-60">{card.name}</h2>
-              <p class="text-2xl font-bold tabular-nums">{card.value}</p>
-              <p :if={card.note} class="text-sm font-semibold tabular-nums">{card.note}</p>
-              <p class="min-h-4 text-[11px] opacity-60">{card.delta}</p>
-              <.chart
-                id={"body-metrics-chart-#{card.key}"}
-                label={card.name}
-                scale={card.scale}
-                height="h-28"
-                x_labels={@x_labels}
-              >
-                <path
-                  d={card.path}
-                  fill="none"
-                  class="stroke-primary"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  vector-effect="non-scaling-stroke"
-                />
-                <path
-                  d={card.dots}
-                  fill="none"
-                  class="stroke-primary"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                  vector-effect="non-scaling-stroke"
-                />
-                <path
-                  d={card.bridges}
-                  fill="none"
-                  class="stroke-base-content/25"
-                  stroke-width="1.5"
-                  vector-effect="non-scaling-stroke"
-                />
-              </.chart>
-            </section>
           </div>
 
           <section
-            id="body-metrics-history"
-            class="overflow-hidden rounded-2xl border border-base-300 bg-base-100"
+            :for={
+              {id, title, cards, grid, hint} <- [
+                {"body", "Corpo", @body_cards, "md:grid-cols-2 lg:grid-cols-4",
+                 "Água #{card_value(@cards, :water)} · Proteína #{card_value(@cards, :protein)}"},
+                {"metabolism", "Metabolismo e índices", @metabolism_cards, "md:grid-cols-3",
+                 "TMB #{card_value(@cards, :bmr)} · IMC #{card_value(@cards, :bmi)}"}
+              ]
+            }
+            id={"body-metrics-group-#{id}"}
+            class="max-md:rounded-2xl max-md:border max-md:border-base-300 max-md:bg-base-200"
           >
-            <h2 class="px-4 py-3 font-semibold">Histórico</h2>
-            <div id="body-metrics-history-entries" phx-update="stream">
-              <div :for={{dom_id, m} <- @streams.history} id={dom_id} class="border-t border-base-300">
-                <button
-                  type="button"
-                  phx-click="toggle_entry"
-                  phx-value-id={m.id}
-                  aria-expanded={to_string(@open_id == m.id)}
-                  class="flex min-h-11 w-full items-center justify-between gap-3 px-4 text-sm transition hover:bg-base-200"
-                >
-                  <span class="opacity-60">{date_time(m)}</span>
-                  <span class="font-semibold">Ver medição</span>
-                </button>
-                <dl
-                  :if={@open_id == m.id}
-                  class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-1.5 px-4 pb-3 text-xs"
-                >
-                  <div
-                    :for={{key, name, unit, decimals} <- @details}
-                    class="flex justify-between gap-2"
-                  >
-                    <dt class="opacity-60">{name}</dt>
-                    <dd class="tabular-nums">{format(Series.value(m, key), unit, decimals)}</dd>
-                  </div>
-                </dl>
-              </div>
+            <.section_toggle id={id} open={id in @open_sections} title={title} hint={hint} />
+            <h2 class="hidden pb-3 text-sm font-semibold opacity-60 md:block">{title}</h2>
+            <div class={["max-md:px-3 max-md:pb-3", id not in @open_sections && "max-md:hidden"]}>
+              <.metric_cards cards={cards} x_labels={@x_labels} charts?={@count > 1} class={grid} />
             </div>
-            <button
-              :if={length(@visible) > @history_size}
-              type="button"
-              id="body-metrics-history-toggle"
-              phx-click="toggle_history"
-              class="min-h-11 w-full border-t border-base-300 text-sm font-semibold text-primary transition hover:bg-base-200"
-            >
-              {if @all_history?, do: "Mostrar menos", else: "Ver todas (#{length(@visible)})"}
-            </button>
+          </section>
+
+          <section
+            id="body-metrics-history"
+            class="overflow-hidden rounded-2xl border border-base-300 bg-base-200"
+          >
+            <.section_toggle
+              id="history"
+              open={"history" in @open_sections}
+              title="Histórico"
+              hint={Data.count_label(@count)}
+            />
+            <h2 class="hidden px-4 py-3 font-bold md:block">Histórico</h2>
+            <div class={["history" not in @open_sections && "max-md:hidden"]}>
+              <.history
+                entries={@streams.history}
+                marked_id={@marked_id}
+                total={@count}
+                size={@history_size}
+                all?={@all_history?}
+              />
+            </div>
           </section>
         <% end %>
+
+        <.openscale_modal
+          :if={@openscale_open?}
+          url={url(~p"/api/v1/body-metrics/openscale")}
+        />
       </div>
 
       <.import_modal
@@ -737,4 +494,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
     </Layouts.app>
     """
   end
+
+  defp card_value(cards, key), do: cards[key].value
 end

@@ -1,0 +1,644 @@
+defmodule QuizProjectWeb.BodyMetricsLive.Components do
+  @moduledoc "Blocos da aba Saúde."
+  use QuizProjectWeb, :html
+
+  alias QuizProject.BodyMetrics.Series
+  alias QuizProjectWeb.BodyMetricsLive.Data
+
+  import QuizProjectWeb.BodyMetricsLive.Charts
+
+  attr :id, :string, required: true, doc: "prefixo dos ids dos botões"
+  attr :label, :string, required: true
+  attr :event, :string, required: true
+  attr :options, :list, required: true, doc: "`%{id, text}` ou `%{id, icon, title}`"
+  attr :active, :string, required: true
+  attr :stretch, :boolean, default: false, doc: "ocupa a largura toda no celular"
+
+  def segmented(assigns) do
+    ~H"""
+    <div
+      role="group"
+      aria-label={@label}
+      class={["bm-seg flex gap-0.5 rounded-xl bg-base-300 p-0.5", @stretch && "max-md:w-full"]}
+    >
+      <button
+        :for={option <- @options}
+        type="button"
+        id={"#{@id}-#{option.id}"}
+        phx-click={@event}
+        phx-value-id={option.id}
+        aria-pressed={to_string(@active == option.id)}
+        aria-label={option[:title]}
+        title={option[:title]}
+        class="min-h-10 flex-1 whitespace-nowrap rounded-[10px] px-3 text-sm font-semibold transition aria-pressed:bg-base-200 aria-pressed:shadow-sm max-md:px-1 md:flex-none md:px-4"
+      >
+        <.icon :if={option[:icon]} name={option.icon} class="size-5 align-middle" />
+        {option[:text]}
+      </button>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :open, :boolean, required: true
+  attr :title, :string, required: true
+  attr :hint, :string, required: true
+
+  @doc "Cabeçalho que abre e fecha uma seção; só existe no celular."
+  def section_toggle(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={"body-metrics-section-#{@id}"}
+      phx-click="toggle_section"
+      phx-value-id={@id}
+      aria-expanded={to_string(@open)}
+      class={[
+        "flex min-h-15 w-full items-center gap-3 py-2 text-left md:hidden",
+        not (@id == "masses" and @open) && "px-4"
+      ]}
+    >
+      <span class="min-w-0 flex-1">
+        <span class="block font-bold">{@title}</span>
+        <span class="block text-xs opacity-60">{@hint}</span>
+      </span>
+      <.icon
+        name="hero-chevron-down"
+        class={["size-5 opacity-60 transition", @open && "rotate-180"]}
+      />
+    </button>
+    """
+  end
+
+  defp variation(%{value: value, start: start}, unit, decimals),
+    do: Data.delta(value, start, unit, decimals)
+
+  attr :selected, :map, required: true
+  attr :since, :string, default: nil
+
+  @doc "Os quatro números principais: cartões no desktop."
+  def tiles(assigns) do
+    assigns = assign(assigns, summary: Data.summary())
+
+    ~H"""
+    <div id="body-metrics-tiles" class="hidden grid-cols-4 gap-3 md:grid">
+      <section
+        :for={{key, name, unit, decimals} <- @summary}
+        class="min-w-0 rounded-2xl border border-base-300 bg-base-200 p-4"
+      >
+        <h2 class="text-xs font-semibold opacity-60">{name}</h2>
+        <p class="whitespace-nowrap text-3xl font-bold tabular-nums">
+          {Data.format(@selected[key].value, unit, decimals)}
+        </p>
+        <p :if={@selected[key].start && @since} class="text-xs opacity-60">
+          {variation(@selected[key], unit, decimals)} desde {@since}
+        </p>
+      </section>
+    </div>
+    """
+  end
+
+  attr :selected, :map, required: true
+  attr :since, :string, default: nil
+  attr :count, :integer, required: true
+  attr :range, :string, default: nil
+
+  @doc "Os quatro números principais em lista, no celular."
+  def summary_list(assigns) do
+    assigns = assign(assigns, summary: Data.summary())
+
+    ~H"""
+    <section id="body-metrics-summary" aria-label="Resumo" class="md:hidden">
+      <p :if={@range} class="pb-1 text-sm">
+        <span class="opacity-60">{Data.count_label(@count)} · </span>
+        <.range_button id="body-metrics-range-mobile" range={@range} />
+      </p>
+      <p :if={!@range && @since} class="pb-1 text-right text-xs opacity-60">
+        variação desde {@since}
+      </p>
+      <div
+        :for={{key, name, unit, decimals} <- @summary}
+        class="flex items-baseline gap-2 border-t border-base-300 py-2"
+      >
+        <span class="flex-1 text-sm opacity-60">{name}</span>
+        <strong class="tabular-nums">{Data.format(@selected[key].value, unit, decimals)}</strong>
+        <span class="w-19 text-right text-xs tabular-nums opacity-60">
+          {variation(@selected[key], unit, decimals)}
+        </span>
+      </div>
+    </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :range, :string, required: true
+
+  def range_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      phx-click="preset"
+      phx-value-id="custom"
+      title="Alterar datas"
+      class="font-bold transition hover:text-primary"
+    >
+      {@range}
+    </button>
+    """
+  end
+
+  attr :selected, :map, required: true
+  attr :slices, :list, required: true
+  attr :date, :string, required: true
+  attr :since, :string, default: nil
+  attr :range, :string, default: nil
+
+  @doc "Painel \"Todas as medidas\": lateral no desktop largo, sobe de baixo nos demais."
+  def measures_panel(assigns) do
+    assigns = assign(assigns, measures: Data.measures())
+
+    ~H"""
+    <div class="flex flex-col">
+      <div class="fixed inset-0 z-[54] bg-black/40 lg:hidden" phx-click="toggle_panel"></div>
+      <aside
+        id="body-metrics-panel"
+        aria-label="Todas as medidas"
+        phx-window-keydown="toggle_panel"
+        phx-key="Escape"
+        class="flex-1 border border-base-300 bg-base-200 p-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-[55] max-lg:max-h-[75dvh] max-lg:overflow-y-auto max-lg:rounded-t-3xl lg:rounded-2xl"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-bold">Todas as medidas</h2>
+          <button
+            type="button"
+            id="body-metrics-panel-close"
+            phx-click="toggle_panel"
+            aria-label="Fechar painel"
+            class="flex size-11 items-center justify-center"
+          >
+            <.icon name="hero-x-mark" class="size-5" />
+          </button>
+        </div>
+        <p class="pb-2 text-xs opacity-60">
+          {@date}
+          <span :if={@range}> · <strong>{@range}</strong></span>
+          <span :if={!@range && @since}> · variação desde {@since}</span>
+        </p>
+
+        <.donut :if={@slices != []} slices={@slices} weight={@selected.weight.value} />
+
+        <dl>
+          <div
+            :for={{key, name, unit, decimals} <- @measures}
+            id={"body-metrics-measure-#{key}"}
+            class="flex items-baseline gap-2 border-t border-base-300 py-2.5 text-sm"
+          >
+            <dt class="flex-1 opacity-60">{name}</dt>
+            <dd class="font-bold tabular-nums">
+              {Data.format(@selected[key].value, unit, decimals)}
+            </dd>
+            <dd class="w-19 text-right text-xs tabular-nums opacity-60">
+              {variation(@selected[key], unit, decimals)}
+            </dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+    """
+  end
+
+  attr :slices, :list, required: true
+  attr :weight, :float, required: true
+
+  defp donut(assigns) do
+    ~H"""
+    <div id="body-metrics-donut" class="flex items-center gap-4 pb-3">
+      <div class="relative size-32 flex-none">
+        <svg viewBox="0 0 42 42" class="size-32" role="img" aria-label="Composição do peso">
+          <circle
+            :for={slice <- @slices}
+            cx="21"
+            cy="21"
+            r="16"
+            fill="none"
+            style={"stroke: #{slice.color}"}
+            stroke-width="6"
+            pathLength="100"
+            stroke-dasharray={dash(slice.share)}
+            stroke-dashoffset={Series.fixed(slice.offset)}
+            transform="rotate(-90 21 21)"
+          />
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <strong class="tabular-nums">{Data.number(@weight, 1)}</strong>
+          <span class="text-[11px] opacity-60">kg</span>
+        </div>
+      </div>
+      <ul class="min-w-0 flex-1 space-y-2 text-xs">
+        <li :for={slice <- @slices} class="flex items-center gap-2">
+          <span class="size-2.5 flex-none rounded-sm" style={"background: #{slice.color}"}></span>
+          <span class="flex-1 opacity-60">{slice.name}</span>
+          <strong class="tabular-nums">{Data.number(slice.share, 1)} %</strong>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  # Um respiro entre as fatias.
+  defp dash(share) do
+    drawn = max(share - 0.6, 0)
+    "#{Series.fixed(drawn)} #{Series.fixed(100 - drawn)}"
+  end
+
+  attr :masses, :map, required: true
+  attr :selected, :map, required: true
+  attr :unit, :string, required: true
+  attr :view, :string, required: true
+  attr :average?, :boolean, required: true
+  attr :cursor_x, :any, required: true
+  attr :xs, :list, required: true
+  attr :x_labels, :list, required: true
+  attr :date, :string, required: true
+  attr :visible, :list, required: true
+  attr :start, :map, required: true
+  attr :holes?, :boolean, required: true
+
+  @doc """
+  Gráfico "Massas e peso". No desktop: controles, legenda e gráfico; no celular,
+  o gráfico vem primeiro, com a barra de data, os controles e a lista.
+  """
+  def masses_chart(assigns) do
+    assigns = assign(assigns, points: hover_points(assigns))
+
+    ~H"""
+    <div
+      data-hover-scope
+      class="flex flex-col gap-3 md:grid md:grid-cols-[1fr_auto] md:items-center"
+    >
+      <h2 class="hidden font-bold md:col-start-1 md:row-start-1 md:block">Massas e peso</h2>
+
+      <div class="order-3 grid grid-cols-3 gap-2 md:order-none md:col-start-2 md:row-start-1 md:flex">
+        <.segmented
+          id="body-metrics-view"
+          label="Visualização"
+          event="view"
+          active={@view}
+          options={[
+            %{id: "lines", icon: "hero-arrow-trending-up", title: "Linhas"},
+            %{id: "stacked", icon: "hero-chart-pie", title: "Composição"}
+          ]}
+        />
+        <.segmented
+          id="body-metrics-unit"
+          label="Unidade"
+          event="unit"
+          active={@unit}
+          options={[%{id: "kg", text: "kg"}, %{id: "pct", text: "%"}]}
+        />
+        <.segmented
+          id="body-metrics-average"
+          label="Linhas do gráfico"
+          event="average"
+          active={if @average?, do: "7", else: "1"}
+          options={[
+            %{id: "1", text: "1", title: "Leituras"},
+            %{id: "7", text: "7d", title: "Média de 7 dias"}
+          ]}
+        />
+      </div>
+
+      <div
+        role="group"
+        aria-label="Séries do gráfico"
+        class="order-4 md:order-none md:col-span-2 md:row-start-2 md:flex md:divide-x md:divide-base-300 md:border-y md:border-base-300"
+      >
+        <button
+          :for={item <- @masses.items}
+          type="button"
+          id={"body-metrics-line-#{item.id}"}
+          phx-click={item.toggle? && "toggle_line"}
+          phx-value-id={item.id}
+          aria-pressed={item.toggle? && to_string(item.on?)}
+          data-series-card={item.id}
+          disabled={!item.toggle?}
+          class={[
+            "flex min-h-11 w-full items-center gap-2 border-t border-base-300 text-left transition md:flex-1 md:flex-col md:items-start md:gap-0.5 md:border-t-0 md:px-3 md:py-2 data-active:bg-base-content/10",
+            !item.on? && "opacity-40"
+          ]}
+        >
+          <span class="flex flex-1 items-center gap-2 text-sm md:flex-none md:text-xs">
+            <span class="h-1 w-4 flex-none rounded-full" style={"background: #{item.color}"}></span>
+            <span class="md:opacity-60">{item.name}</span>
+          </span>
+          <span
+            data-hover={item.id}
+            class="whitespace-nowrap text-sm font-bold tabular-nums md:text-xl"
+          >
+            {mass_value(@selected, item.key, @unit)}
+          </span>
+          <span
+            data-hover={"#{item.id}-delta"}
+            class="w-19 text-right text-xs tabular-nums opacity-60 md:w-auto"
+          >
+            {mass_delta(@selected, item.key, @unit)}
+          </span>
+        </button>
+      </div>
+
+      <div class="order-1 min-w-0 md:order-none md:col-span-2 md:row-start-3">
+        <div class="text-right">
+          <span
+            id="body-metrics-date"
+            data-hover="date"
+            class="inline-block rounded-full bg-base-content px-3 py-1 text-xs font-semibold text-base-100 tabular-nums"
+          >
+            {@date}
+          </span>
+        </div>
+        <.chart
+          id="body-metrics-masses-chart"
+          label="Massas e peso ao longo do tempo"
+          height="h-[23.4rem]"
+          scale={@masses.scale}
+          cursor={@cursor_x}
+          x_labels={@x_labels}
+          xs={@xs}
+          points={@points}
+          overlay_labels
+        >
+          <path
+            :for={area <- @masses.areas}
+            d={area.path}
+            data-series="area"
+            data-series-id={area.id}
+            style={"fill: #{area.color}"}
+            fill-opacity="0.8"
+            class="stroke-base-100"
+            vector-effect="non-scaling-stroke"
+          />
+          <path
+            :for={line <- @masses.lines}
+            d={line.path}
+            data-series="line"
+            data-series-id={line.id}
+            fill="none"
+            style={"stroke: #{line.color}"}
+            stroke-width="2.2"
+            stroke-dasharray={line.dash}
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            vector-effect="non-scaling-stroke"
+          />
+          <path
+            :for={line <- @masses.lines}
+            d={line.dots}
+            data-series-id={line.id}
+            fill="none"
+            style={"stroke: #{line.color}"}
+            stroke-width="4"
+            stroke-linecap="round"
+            vector-effect="non-scaling-stroke"
+          />
+          <path
+            d={@masses.bridges}
+            data-series="bridge"
+            fill="none"
+            class="stroke-base-content/25"
+            stroke-width="1.5"
+            vector-effect="non-scaling-stroke"
+          />
+        </.chart>
+        <div class="hidden justify-between gap-2 pt-2 text-xs opacity-60 md:flex">
+          <span>Passe o mouse para ver outra data e clique para fixá-la</span>
+          <span :if={@holes?} id="body-metrics-legend-gap" class="flex items-center gap-2">
+            <span class="h-px w-4 bg-base-content/40"></span> (sem dados)
+          </span>
+        </div>
+      </div>
+
+      <form id="body-metrics-slider" phx-change="slide" class="order-2 md:hidden">
+        <label for="body-metrics-slider-input" class="block text-sm font-semibold">
+          Arraste para escolher a data
+        </label>
+        <input
+          type="range"
+          id="body-metrics-slider-input"
+          name="pos"
+          min="0"
+          max="1000"
+          value={round(@cursor_x)}
+          aria-valuetext={@date}
+          class="h-11 w-full accent-primary"
+        />
+      </form>
+    </div>
+    """
+  end
+
+  # O que o cabeçalho do gráfico mostra com o mouse sobre cada medição.
+  defp hover_points(%{visible: visible, start: start, masses: masses, unit: unit}) do
+    compare? = match?([_, _ | _], visible)
+
+    Enum.map(visible, fn m ->
+      selected = Data.selected(m, start, compare?)
+
+      for item <- masses.items, into: %{"date" => Data.date_time(m)} do
+        {item.id, mass_value(selected, item.key, unit)}
+      end
+      |> Map.merge(Map.new(masses.items, &{"#{&1.id}-delta", mass_delta(selected, &1.key, unit)}))
+    end)
+  end
+
+  defp mass_value(selected, key, "kg"), do: Data.format(selected[key].value, "kg", 1)
+
+  defp mass_value(selected, key, "pct") do
+    case {selected[key].value, selected.weight.value} do
+      {nil, _} -> "—"
+      {kg, weight} -> Data.format(kg / weight * 100, "%", 1)
+    end
+  end
+
+  # A variação da legenda é sempre em kg; em % a parte do peso já é o número.
+  defp mass_delta(selected, key, "kg"), do: variation(selected[key], "kg", 1)
+  defp mass_delta(_selected, _key, "pct"), do: nil
+
+  attr :cards, :list, required: true
+  attr :x_labels, :list, required: true
+  attr :charts?, :boolean, required: true
+  attr :class, :string, required: true
+
+  def metric_cards(assigns) do
+    ~H"""
+    <div class={["grid grid-cols-1 gap-2 md:gap-3", @class]}>
+      <section
+        :for={card <- @cards}
+        id={"body-metrics-card-#{card.key}"}
+        class="min-w-0 rounded-2xl border border-base-300 bg-base-200 p-3"
+      >
+        <h3 class="text-xs font-semibold opacity-60">{card.name}</h3>
+        <p class="text-2xl font-bold tabular-nums">{card.value}</p>
+        <p :if={card.note} class="text-sm font-semibold tabular-nums">{card.note}</p>
+        <p class="min-h-4 text-[11px] opacity-60">{card.delta}</p>
+        <.chart
+          :if={@charts?}
+          id={"body-metrics-chart-#{card.key}"}
+          label={card.name}
+          scale={card.scale}
+          height="h-28"
+          x_labels={@x_labels}
+        >
+          <path
+            d={card.path}
+            fill="none"
+            class="stroke-primary"
+            stroke-width="2"
+            stroke-linecap="round"
+            vector-effect="non-scaling-stroke"
+          />
+          <path
+            d={card.dots}
+            fill="none"
+            class="stroke-primary"
+            stroke-width="3"
+            stroke-linecap="round"
+            vector-effect="non-scaling-stroke"
+          />
+          <path
+            d={card.bridges}
+            fill="none"
+            class="stroke-base-content/25"
+            stroke-width="1.5"
+            vector-effect="non-scaling-stroke"
+          />
+        </.chart>
+      </section>
+    </div>
+    """
+  end
+
+  attr :entries, :any, required: true
+  attr :marked_id, :string, default: nil
+  attr :total, :integer, required: true
+  attr :size, :integer, required: true
+  attr :all?, :boolean, required: true
+
+  def history(assigns) do
+    ~H"""
+    <table class="w-full text-sm tabular-nums">
+      <thead class="text-left text-xs opacity-60">
+        <tr>
+          <th class="px-3 pb-2 md:px-4">Data</th>
+          <th class="px-2 pb-2">Peso</th>
+          <th class="px-2 pb-2">Gordura</th>
+          <th class="hidden px-2 pb-2 md:table-cell">Músculo</th>
+          <th><span class="sr-only">Marcar a data</span></th>
+        </tr>
+      </thead>
+      <tbody id="body-metrics-history-entries" phx-update="stream">
+        <tr
+          :for={{dom_id, m} <- @entries}
+          id={dom_id}
+          class="whitespace-nowrap border-t border-base-300"
+        >
+          <td class="px-3 opacity-60 md:px-4">{Data.date_time(m)}</td>
+          <td class="px-2">{Data.format(m.weight, "kg", 1)}</td>
+          <td class="px-2">{Data.format(m.body_fat, "%", 1)}</td>
+          <td class="hidden px-2 md:table-cell">
+            {Data.format(Series.value(m, :muscle_mass), "kg", 2)}
+          </td>
+          <td class="px-3 text-right md:px-4">
+            <button
+              type="button"
+              phx-click="see"
+              phx-value-id={m.id}
+              aria-pressed={to_string(@marked_id == m.id)}
+              class="min-h-11 font-semibold text-primary"
+            >
+              {if @marked_id == m.id, do: "Marcada", else: "Ver"}
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <button
+      :if={@total > @size}
+      type="button"
+      id="body-metrics-history-toggle"
+      phx-click="toggle_history"
+      class="min-h-11 w-full border-t border-base-300 text-sm font-semibold text-primary transition hover:bg-base-300/40"
+    >
+      {if @all?, do: "Mostrar menos", else: "Ver todas (#{@total})"}
+    </button>
+    """
+  end
+
+  def empty_state(assigns) do
+    ~H"""
+    <div
+      id="body-metrics-empty"
+      class="mx-auto flex max-w-sm flex-col items-center gap-3 py-16 text-center"
+    >
+      <h2 class="text-lg font-bold">Nenhuma medição ainda</h2>
+      <p class="text-sm opacity-60">Importe um arquivo CSV ou conecte o openScale para começar.</p>
+      <button
+        type="button"
+        id="body-metrics-empty-import"
+        phx-click="open_import"
+        class="min-h-11 w-full rounded-full bg-primary px-5 text-sm font-semibold text-primary-content transition hover:brightness-110"
+      >
+        Importar medições
+      </button>
+      <button
+        type="button"
+        id="body-metrics-openscale-open"
+        phx-click="toggle_openscale"
+        class="min-h-11 w-full rounded-full border border-primary px-5 text-sm font-semibold text-primary transition hover:bg-primary/10"
+      >
+        Conectar o openScale
+      </button>
+    </div>
+    """
+  end
+
+  attr :url, :string, required: true
+
+  def openscale_modal(assigns) do
+    ~H"""
+    <div class="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/55 p-4 pt-24">
+      <div
+        id="body-metrics-openscale"
+        role="dialog"
+        aria-label="Conectar o openScale"
+        phx-click-away="toggle_openscale"
+        phx-window-keydown="toggle_openscale"
+        phx-key="Escape"
+        class="w-full max-w-md space-y-3 rounded-2xl border border-base-300 bg-base-200 p-5"
+      >
+        <h2 class="text-lg font-bold">Conectar o openScale</h2>
+        <ol class="list-decimal space-y-2 pl-5 text-sm">
+          <li>
+            Crie um token em <.link
+              navigate={~p"/settings?tab=tokens"}
+              class="font-semibold text-primary"
+            >
+              Configurações
+            </.link>.
+          </li>
+          <li>No openScale-sync, informe este endereço e o token:</li>
+        </ol>
+        <code class="block break-all rounded-xl bg-base-300 p-3 text-xs">{@url}</code>
+        <button
+          type="button"
+          id="body-metrics-openscale-close"
+          phx-click="toggle_openscale"
+          class="min-h-11 w-full rounded-full border border-base-300 text-sm font-semibold"
+        >
+          Fechar
+        </button>
+      </div>
+    </div>
+    """
+  end
+end

@@ -1170,3 +1170,8 @@ h1, h2, h3 {
   --bm-bone: #c3cf4a;
   --bm-fat: #ff9a52;
 }
+
+/* No escuro, o botão escolhido precisa clarear em relação ao trilho. */
+[data-theme="dark"] .body-metrics .bm-seg [aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-base-content) 18%, var(--color-base-300));
+}
