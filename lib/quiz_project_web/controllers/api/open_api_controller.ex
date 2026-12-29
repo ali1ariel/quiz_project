@@ -233,6 +233,23 @@ defmodule QuizProjectWeb.Api.OpenApiController do
           }
         }
       },
+      "/body-metrics" => %{
+        get: %{
+          operationId: "listBodyMeasurements",
+          summary: "Lista as medições corporais da conta",
+          description:
+            "Da mais antiga para a mais nova. Peso e massas em kg, percentuais em %, TMB em " <>
+              "kcal; métrica que a balança não enviou vem nula.",
+          parameters: [
+            %{name: "from", in: "query", schema: %{type: "string", format: "date"}},
+            %{name: "to", in: "query", schema: %{type: "string", format: "date"}}
+          ],
+          responses: %{
+            "200" => data_response("Medições", array_of("BodyMeasurement")),
+            "422" => error_response("Data inválida")
+          }
+        }
+      },
       "/metrics" => %{
         get: %{
           operationId: "getMetrics",
@@ -279,6 +296,21 @@ defmodule QuizProjectWeb.Api.OpenApiController do
 
   defp schemas do
     %{
+      "BodyMeasurement" => %{
+        type: "object",
+        properties:
+          Map.merge(
+            Map.new(
+              QuizProject.BodyMetrics.Measurement.metrics(),
+              &{&1, %{type: ["number", "null"]}}
+            ),
+            %{
+              id: %{type: "string"},
+              measured_at: %{type: "string", format: "date-time"},
+              source: %{type: ["string", "null"]}
+            }
+          )
+      },
       "Quiz" => %{
         type: "object",
         properties: %{

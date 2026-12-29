@@ -39,7 +39,7 @@ defmodule QuizProjectWeb.ApiControllerTest do
         operation["operationId"]
       end
 
-    assert length(operation_ids) == 18
+    assert length(operation_ids) == 19
     assert "importQuiz" in operation_ids
     assert "publishQuizVersion" in operation_ids
     assert "createProduct" in operation_ids

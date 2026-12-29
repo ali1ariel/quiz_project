@@ -8,6 +8,7 @@ defmodule QuizProject.Accounts do
   @api_scopes [
     "quizzes:read",
     "quizzes:write",
+    "body_metrics:write",
     "quizzes:publish",
     "study:write",
     "store:write",

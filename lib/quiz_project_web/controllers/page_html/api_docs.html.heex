@@ -514,6 +514,7 @@
         <input type="radio" name="ref-tabs" id="ref-tab-quizzes" class="hidden" checked />
         <input type="radio" name="ref-tabs" id="ref-tab-store" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-metrics" class="hidden" />
+        <input type="radio" name="ref-tabs" id="ref-tab-body-metrics" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-plans" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-study" class="hidden" />
 
@@ -535,6 +536,12 @@
             class="cursor-pointer rounded-full border border-base-300 bg-base-100 px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:border-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:bg-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:text-primary-content"
           >
             Métricas
+          </label>
+          <label
+            for="ref-tab-body-metrics"
+            class="cursor-pointer rounded-full border border-base-300 bg-base-100 px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary group-has-[#ref-tab-body-metrics:checked]/ref-tabs:border-primary group-has-[#ref-tab-body-metrics:checked]/ref-tabs:bg-primary group-has-[#ref-tab-body-metrics:checked]/ref-tabs:text-primary-content"
+          >
+            Saúde
           </label>
           <label
             for="ref-tab-plans"
@@ -1491,6 +1498,50 @@
               Métricas agregadas de Prioridades, Kanban e Wish Store.
             </:field>
           </.api_fields>
+        </div>
+
+        <div
+          id="ref-panel-body-metrics"
+          data-ref-panel="ref-tab-body-metrics"
+          class="hidden space-y-6 group-has-[#ref-tab-body-metrics:checked]/ref-tabs:block"
+        >
+          <div class="space-y-3">
+            <h3 class="text-lg font-bold">Saúde</h3>
+
+            <.api_endpoint
+              id="endpoint-get-body-metrics"
+              method="GET"
+              path="/api/v1/body-metrics"
+              scope="token válido"
+              response="200 · medições"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Medições corporais da conta, da mais antiga para a mais nova. Aceita
+                <code>from</code>
+                e <code>to</code>
+                (AAAA-MM-DD). Peso e massas em kg, percentuais em %, TMB em kcal. No MCP,
+                a ferramenta equivalente é <code>list_body_measurements</code>.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-post-openscale"
+              method="POST"
+              path="/api/v1/body-metrics/openscale"
+              scope="body_metrics:write"
+              response="200 · processed"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Webhook do openScale-sync. No app, informe esta URL e, em Authorization,
+                <code>Bearer seu_token</code>
+                completo. Aceita os eventos <code>test</code>, <code>insert</code>, <code>update</code>,
+                <code>delete</code>
+                e <code>clear</code>. Medições importadas por CSV nunca são apagadas por aqui. Com mais
+                de um perfil no openScale, acrescente <code>?openscale_user=ID</code>
+                à URL.
+              </p>
+            </.api_endpoint>
+          </div>
         </div>
 
         <div

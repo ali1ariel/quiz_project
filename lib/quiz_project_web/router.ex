@@ -111,6 +111,9 @@ defmodule QuizProjectWeb.Router do
 
     get "/metrics", MetricsController, :index
 
+    get "/body-metrics", BodyMetricsController, :index
+    post "/body-metrics/openscale", OpenScaleController, :webhook
+
     post "/products", ProductController, :create
 
     get "/plans", PlanController, :index
@@ -217,6 +220,8 @@ defmodule QuizProjectWeb.Router do
       live "/plans/:id/run", PlansLive.Run
       live "/plans/:id/history", PlansLive.ExecutionIndex
       live "/plans/:id/history/:session_id", PlansLive.ExecutionShow
+
+      live "/body-metrics", BodyMetricsLive.Index
     end
   end
 

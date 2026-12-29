@@ -113,6 +113,7 @@ defmodule QuizProjectWeb.McpTest do
              "link_activity_plan",
              "list_activities",
              "list_activity_tasks",
+             "list_body_measurements",
              "list_books",
              "list_categories",
              "list_habits",

@@ -71,6 +71,16 @@ defmodule QuizProjectWeb.Api.Serializer do
     }
   end
 
+  def body_measurement(measurement) do
+    measurement
+    |> Map.take(QuizProject.BodyMetrics.Measurement.metrics())
+    |> Map.merge(%{
+      id: measurement.id,
+      measured_at: datetime(measurement.measured_at),
+      source: measurement.source
+    })
+  end
+
   def plan(plan) do
     alias QuizProject.Plans.Tree
 
