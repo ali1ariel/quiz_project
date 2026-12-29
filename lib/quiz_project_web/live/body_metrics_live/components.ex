@@ -73,6 +73,9 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
   defp variation(%{value: value, start: start}, unit, decimals),
     do: Data.delta(value, start, unit, decimals)
 
+  defp tone(selected, key, decimals),
+    do: Data.tone(key, selected[key].value, selected[key].start, decimals)
+
   attr :selected, :map, required: true
   attr :since, :string, default: nil
 
@@ -86,11 +89,14 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
         :for={{key, name, unit, decimals} <- @summary}
         class="min-w-0 rounded-2xl border border-base-300 bg-base-200 p-4"
       >
-        <h2 class="text-xs font-semibold opacity-60">{name}</h2>
+        <h2 class={["text-xs font-semibold", muted(tone(@selected, key, decimals))]}>{name}</h2>
         <p class="whitespace-nowrap text-3xl font-bold tabular-nums">
           {Data.format(@selected[key].value, unit, decimals)}
         </p>
-        <p :if={@selected[key].start && @since} class="text-xs opacity-60">
+        <p
+          :if={@selected[key].start && @since}
+          class={["text-xs font-semibold", toned(tone(@selected, key, decimals)) || "opacity-60"]}
+        >
           {variation(@selected[key], unit, decimals)} desde {@since}
         </p>
       </section>
@@ -120,9 +126,12 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
         :for={{key, name, unit, decimals} <- @summary}
         class="flex items-baseline gap-2 border-t border-base-300 py-2"
       >
-        <span class="flex-1 text-sm opacity-60">{name}</span>
+        <span class={["flex-1 text-sm", muted(tone(@selected, key, decimals))]}>{name}</span>
         <strong class="tabular-nums">{Data.format(@selected[key].value, unit, decimals)}</strong>
-        <span class="w-19 text-right text-xs tabular-nums opacity-60">
+        <span class={[
+          "w-19 text-right text-xs font-semibold tabular-nums",
+          toned(tone(@selected, key, decimals)) || "opacity-60"
+        ]}>
           {variation(@selected[key], unit, decimals)}
         </span>
       </div>
@@ -194,11 +203,14 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
             id={"body-metrics-measure-#{key}"}
             class="flex items-baseline gap-2 border-t border-base-300 py-2.5 text-sm"
           >
-            <dt class="flex-1 opacity-60">{name}</dt>
+            <dt class={["flex-1", muted(tone(@selected, key, decimals))]}>{name}</dt>
             <dd class="font-bold tabular-nums">
               {Data.format(@selected[key].value, unit, decimals)}
             </dd>
-            <dd class="w-19 text-right text-xs tabular-nums opacity-60">
+            <dd class={[
+              "w-19 text-right text-xs font-semibold tabular-nums",
+              toned(tone(@selected, key, decimals)) || "opacity-60"
+            ]}>
               {variation(@selected[key], unit, decimals)}
             </dd>
           </div>
@@ -322,15 +334,18 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
           phx-value-id={item.id}
           aria-pressed={item.toggle? && to_string(item.on?)}
           data-series-card={item.id}
+          data-tone={mass_tone(@selected, item.key, @unit)}
           disabled={!item.toggle?}
           class={[
-            "flex min-h-11 w-full items-center gap-2 border-t border-base-300 text-left transition md:flex-1 md:flex-col md:items-start md:gap-0.5 md:border-t-0 md:px-3 md:py-2 data-active:bg-base-content/10",
+            "group flex min-h-11 w-full items-center gap-2 border-t border-base-300 text-left transition md:flex-1 md:flex-col md:items-start md:gap-0.5 md:border-t-0 md:px-3 md:py-2 data-active:bg-base-content/10",
             !item.on? && "opacity-40"
           ]}
         >
           <span class="flex flex-1 items-center gap-2 text-sm md:flex-none md:text-xs">
             <span class="h-1 w-4 flex-none rounded-full" style={"background: #{item.color}"}></span>
-            <span class="md:opacity-60">{item.name}</span>
+            <span class="group-data-[tone=better]:text-success group-data-[tone=worse]:text-error md:opacity-60 md:group-data-tone:opacity-75">
+              {item.name}
+            </span>
           </span>
           <span
             data-hover={item.id}
@@ -340,7 +355,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
           </span>
           <span
             data-hover={"#{item.id}-delta"}
-            class="w-19 text-right text-xs tabular-nums opacity-60 md:w-auto"
+            class="w-19 text-right text-xs font-semibold tabular-nums opacity-60 group-data-tone:opacity-100 group-data-[tone=better]:text-success group-data-[tone=worse]:text-error md:w-auto"
           >
             {mass_delta(@selected, item.key, @unit)}
           </span>
@@ -366,7 +381,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
           x_labels={@x_labels}
           xs={@xs}
           points={@points}
-          overlay_labels
         >
           <path
             :for={area <- @masses.areas}
@@ -448,6 +462,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
         {item.id, mass_value(selected, item.key, unit)}
       end
       |> Map.merge(Map.new(masses.items, &{"#{&1.id}-delta", mass_delta(selected, &1.key, unit)}))
+      |> Map.merge(Map.new(masses.items, &{"#{&1.id}-tone", mass_tone(selected, &1.key, unit)}))
     end)
   end
 
@@ -464,8 +479,11 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
   defp mass_delta(selected, key, "kg"), do: variation(selected[key], "kg", 1)
   defp mass_delta(_selected, _key, "pct"), do: nil
 
+  # Sem variação na tela, sem cor.
+  defp mass_tone(selected, key, "kg"), do: tone(selected, key, 1)
+  defp mass_tone(_selected, _key, "pct"), do: nil
+
   attr :cards, :list, required: true
-  attr :x_labels, :list, required: true
   attr :charts?, :boolean, required: true
   attr :class, :string, required: true
 
@@ -475,45 +493,100 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
       <section
         :for={card <- @cards}
         id={"body-metrics-card-#{card.key}"}
-        class="min-w-0 rounded-2xl border border-base-300 bg-base-200 p-3"
+        data-tone={card.tone}
+        class="flex min-w-0 flex-col gap-4 rounded-2xl border border-base-300 bg-base-200 p-4"
       >
-        <h3 class="text-xs font-semibold opacity-60">{card.name}</h3>
-        <p class="text-2xl font-bold tabular-nums">{card.value}</p>
-        <p :if={card.note} class="text-sm font-semibold tabular-nums">{card.note}</p>
-        <p class="min-h-4 text-[11px] opacity-60">{card.delta}</p>
-        <.chart
-          :if={@charts?}
-          id={"body-metrics-chart-#{card.key}"}
-          label={card.name}
-          scale={card.scale}
-          height="h-28"
-          x_labels={@x_labels}
-        >
-          <path
-            d={card.path}
-            fill="none"
-            class="stroke-primary"
-            stroke-width="2"
-            stroke-linecap="round"
-            vector-effect="non-scaling-stroke"
-          />
-          <path
-            d={card.dots}
-            fill="none"
-            class="stroke-primary"
-            stroke-width="3"
-            stroke-linecap="round"
-            vector-effect="non-scaling-stroke"
-          />
-          <path
-            d={card.bridges}
-            fill="none"
-            class="stroke-base-content/25"
-            stroke-width="1.5"
-            vector-effect="non-scaling-stroke"
-          />
-        </.chart>
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class={["text-[13px] font-semibold", muted(card.tone)]}>{card.name}</h3>
+            <p class={["min-h-4 text-xs tabular-nums", muted(card.tone)]}>{card.note}</p>
+          </div>
+          <div class="whitespace-nowrap text-right tabular-nums">
+            <p class="text-2xl font-bold">{card.value}</p>
+            <p class={["min-h-4 text-xs font-semibold", toned(card.tone) || "opacity-60"]}>
+              {card.delta}
+            </p>
+          </div>
+        </div>
+        <.card_chart :if={@charts?} card={card} />
       </section>
+    </div>
+    """
+  end
+
+  # Cor do card conforme a medida melhorou ou piorou.
+  defp toned(:better), do: "text-success"
+  defp toned(:worse), do: "text-error"
+  defp toned(nil), do: nil
+
+  # Textos secundários: o mesmo tom, mais discreto.
+  defp muted(nil), do: "opacity-60"
+  defp muted(tone), do: [toned(tone), "opacity-75"]
+
+  defp current_stroke(:better), do: "stroke-success"
+  defp current_stroke(:worse), do: "stroke-error"
+  defp current_stroke(nil), do: "stroke-base-content/40"
+
+  # Sem escala nem datas: só as linhas de referência, rotuladas à direita.
+  defp card_chart(assigns) do
+    ~H"""
+    <div class="flex gap-2 py-1.5">
+      <svg
+        id={"body-metrics-chart-#{@card.key}"}
+        viewBox="0 0 1000 300"
+        preserveAspectRatio="none"
+        class="block h-18 min-w-0 flex-1 overflow-visible"
+        role="img"
+        aria-label={@card.name}
+      >
+        <line
+          :for={ref <- @card.refs}
+          x1="0"
+          x2="1000"
+          y1={Series.fixed(ref.y)}
+          y2={Series.fixed(ref.y)}
+          class={if(ref.current?, do: current_stroke(@card.tone), else: "stroke-base-300")}
+          stroke-dasharray="3 4"
+          vector-effect="non-scaling-stroke"
+        />
+        <path
+          d={@card.path}
+          fill="none"
+          class="stroke-primary"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          vector-effect="non-scaling-stroke"
+        />
+        <path
+          d={@card.dots}
+          fill="none"
+          class="stroke-primary"
+          stroke-width="3"
+          stroke-linecap="round"
+          vector-effect="non-scaling-stroke"
+        />
+        <path
+          d={@card.bridges}
+          fill="none"
+          class="stroke-base-content/25"
+          stroke-width="1.5"
+          vector-effect="non-scaling-stroke"
+        />
+      </svg>
+      <div class="relative h-18 w-8 flex-none text-[11px] tabular-nums">
+        <span
+          :for={ref <- @card.refs}
+          data-ref={if(ref.current?, do: "current", else: "extreme")}
+          class={[
+            "absolute right-0 -translate-y-1/2",
+            if(ref.current?, do: ["font-bold", toned(@card.tone)], else: "text-base-content")
+          ]}
+          style={"top: #{Series.fixed(ref.top)}px"}
+        >
+          {ref.text}
+        </span>
+      </div>
     </div>
     """
   end

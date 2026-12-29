@@ -42,6 +42,9 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
   # A balança só registra inteiros: a média mostraria valores que não existem.
   @whole_numbers [:visceral_fat, :metabolic_age]
 
+  # Para que lado a medida melhora; as demais melhoram caindo.
+  @higher_is_better [:muscle_mass, :bone, :water, :protein, :bmr]
+
   @months ~w(jan fev mar abr mai jun jul ago set out nov dez)
 
   def measures, do: @measures
@@ -81,7 +84,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
     |> String.replace(".", ",")
   end
 
-  @doc "Variação de `start` até `value`, com sinal; diferença de percentual sai em p.p."
+  @doc "Variação de `start` até `value`, com sinal."
   def delta(value, start, _unit, _decimals) when is_nil(value) or is_nil(start), do: nil
 
   def delta(value, start, unit, decimals) do
@@ -95,8 +98,21 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
         true -> "±"
       end
 
-    unit = if unit == "%", do: "p.p.", else: unit
     "#{sign}#{format(abs(diff), unit, decimals)}"
+  end
+
+  @doc "Se a medida melhorou ou piorou; `nil` sem diferença ou sem comparação."
+  def tone(_key, value, start, _decimals) when is_nil(value) or is_nil(start), do: nil
+
+  def tone(key, value, start, decimals) do
+    # Arredonda como `delta/4`, para "±0,0" não ganhar cor.
+    diff = Float.round((value - start) / 1, decimals)
+
+    cond do
+      diff == 0 -> nil
+      diff > 0 == key in @higher_is_better -> :better
+      true -> :worse
+    end
   end
 
   @doc "Primeiro valor de cada métrica no intervalo: a base das variações."
@@ -253,6 +269,10 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
     }
   end
 
+  # Altura do desenho dos cards e distância mínima entre dois rótulos, em px.
+  @card_chart_px 72
+  @label_px 14
+
   @doc "Cards por métrica, com o valor mais recente do intervalo."
   def cards(visible, all, layout, average?) do
     latest = List.last(visible)
@@ -260,17 +280,19 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
     Map.new(@body_cards ++ @metabolism_cards, fn key ->
       {^key, name, unit, decimals} = List.keyfind(@measures, key, 0)
       raw = for m <- visible, v = Series.value(m, key), v != nil, do: v
-      scale = Series.scale(raw, 3, if(decimals == 0, do: 1, else: 0.1))
+      current = latest && Series.value(latest, key)
       smooth? = average? and key not in @whole_numbers
       points = Series.points(visible, all, &Series.value(&1, key), smooth?)
+      scale = card_scale(raw ++ Enum.map(points, &elem(&1, 1)))
 
       card = %{
         key: key,
         name: name,
-        value: format(latest && Series.value(latest, key), unit, decimals),
-        note: latest && key == :subcutaneous_fat && subcutaneous_note(latest),
+        value: format(current, unit, decimals),
+        note: if(latest && key == :subcutaneous_fat, do: subcutaneous_note(latest)),
         delta: card_delta(raw, unit, decimals),
-        scale: scale,
+        tone: card_tone(key, raw, decimals),
+        refs: references(raw, current, scale, decimals),
         path: Series.line_path(points, layout, scale),
         bridges: Series.bridge_path(points, layout, scale),
         dots: Series.dots_path(points, layout, scale)
@@ -280,8 +302,50 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
     end)
   end
 
+  defp card_tone(key, [first, _ | _] = values, decimals),
+    do: tone(key, List.last(values), first, decimals)
+
+  defp card_tone(_key, _values, _decimals), do: nil
+
+  # Sem folga: o menor valor encosta na base do desenho e o maior, no topo.
+  defp card_scale(values) do
+    case Enum.min_max(values, fn -> {0, 0} end) do
+      {same, same} -> %{low: same - 1, high: same + 1}
+      {low, high} -> %{low: low, high: high}
+    end
+  end
+
+  # Linhas de referência: máximo, mínimo e, se não for nenhum dos dois, o atual.
+  # Quando o atual é um dos extremos, é o extremo que leva o destaque.
+  defp references([], _current, _scale, _decimals), do: []
+
+  defp references(raw, current, scale, decimals) do
+    {low, high} = Enum.min_max(raw)
+    px = fn value -> Series.y(scale, value) / 300 * @card_chart_px end
+
+    reference = fn value, current?, at ->
+      %{y: Series.y(scale, value), top: at, text: number(value, decimals), current?: current?}
+    end
+
+    ends =
+      [high, low]
+      |> Enum.uniq_by(&number(&1, decimals))
+      |> Enum.map(fn value ->
+        current? = current != nil and number(value, decimals) == number(current, decimals)
+        reference.(value, current?, px.(value))
+      end)
+
+    if current && not Enum.any?(ends, & &1.current?) do
+      # O rótulo se afasta dos extremos para não encavalar; a linha fica no valor.
+      at = current |> px.() |> max(px.(high) + @label_px) |> min(px.(low) - @label_px)
+      ends ++ [reference.(current, true, at)]
+    else
+      ends
+    end
+  end
+
   defp card_delta([first, _ | _] = values, unit, decimals),
-    do: "#{delta(List.last(values), first, unit, decimals)} no intervalo"
+    do: delta(List.last(values), first, unit, decimals)
 
   defp card_delta(_values, _unit, _decimals), do: nil
 
@@ -291,8 +355,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
         nil
 
       kg ->
-        format(kg, "kg", 2) <>
-          if(Series.estimated_subcutaneous?(row), do: " · estimado", else: "")
+        if(Series.estimated_subcutaneous?(row), do: "≈ ", else: "") <> format(kg, "kg", 2)
     end
   end
 end

@@ -1,7 +1,7 @@
 defmodule QuizProjectWeb.BodyMetricsLive.Charts do
   @moduledoc """
-  Moldura SVG dos gráficos da aba Saúde: grade, rótulos e cursor. As
-  séries entram pelo slot. As contas vêm de `QuizProject.BodyMetrics.Series`.
+  Moldura SVG do gráfico "Massas e peso": grade, rótulos, cursor e hover.
+  As séries entram pelo slot. As contas vêm de `QuizProject.BodyMetrics.Series`.
   """
   use QuizProjectWeb, :html
 
@@ -10,38 +10,31 @@ defmodule QuizProjectWeb.BodyMetricsLive.Charts do
   attr :id, :string, required: true
   attr :label, :string, required: true
   attr :scale, :map, required: true
-  attr :cursor, :any, default: nil, doc: "posição X do cursor; só nos gráficos grandes"
-  attr :xs, :list, default: nil, doc: "posições X das medições; liga a escolha da data"
+  attr :cursor, :any, required: true, doc: "posição X da data marcada"
+  attr :xs, :list, required: true, doc: "posições X das medições"
 
   attr :points, :list,
-    default: nil,
+    required: true,
     doc: "textos de cada medição, na ordem de `xs`, para o cabeçalho sob o mouse"
 
-  attr :overlay_labels, :boolean, default: false, doc: "no celular, rótulos sobre o desenho"
-  attr :height, :string, default: "h-72"
+  attr :height, :string, required: true
   attr :x_labels, :list, required: true
   slot :inner_block, required: true
 
   def chart(assigns) do
     ~H"""
     <div class="relative flex gap-2 pt-2">
+      <%!-- No celular os rótulos ficam sobre o desenho. --%>
       <div class={[
-        "w-9 flex-none text-[11px] opacity-60",
-        @height,
-        if(@overlay_labels,
-          do: "pointer-events-none z-10 max-md:absolute max-md:left-0 max-md:top-2 md:relative",
-          else: "relative"
-        )
+        "pointer-events-none z-10 w-9 flex-none text-[11px] opacity-60",
+        "max-md:absolute max-md:left-0 max-md:top-2 md:relative",
+        @height
       ]}>
         <span
           :for={mark <- @scale.marks}
           class={[
-            "absolute tabular-nums",
-            if(@overlay_labels,
-              do:
-                "max-md:left-0 max-md:-translate-y-full max-md:rounded max-md:bg-base-100/80 max-md:px-0.5 md:right-0 md:-translate-y-1/2",
-              else: "right-0 -translate-y-1/2"
-            )
+            "absolute tabular-nums md:right-0 md:-translate-y-1/2",
+            "max-md:left-0 max-md:-translate-y-full max-md:rounded max-md:bg-base-100/80 max-md:px-0.5"
           ]}
           style={"top: #{percent(Series.y(@scale, mark), 300)}"}
         >
@@ -53,12 +46,12 @@ defmodule QuizProjectWeb.BodyMetricsLive.Charts do
           id={@id}
           viewBox="0 0 1000 300"
           preserveAspectRatio="none"
-          class={["block w-full overflow-visible", @height, @xs && "cursor-crosshair touch-pan-y"]}
+          class={["block w-full cursor-crosshair touch-pan-y overflow-visible", @height]}
           role="img"
           aria-label={@label}
           phx-hook=".PickPoint"
-          data-xs={@xs && Jason.encode!(@xs)}
-          data-points={@points && Jason.encode!(@points)}
+          data-xs={Jason.encode!(@xs)}
+          data-points={Jason.encode!(@points)}
         >
           <line
             :for={mark <- @scale.marks}
@@ -80,7 +73,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Charts do
             vector-effect="non-scaling-stroke"
           />
           <line
-            :if={@xs}
             data-hover-line
             y1="0"
             y2="300"
@@ -99,8 +91,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Charts do
       // servidor. Só o clique fixa a data.
       export default {
         mounted() {
-          // Os gráficos sem data-xs não escolhem data.
-          if (!this.el.dataset.xs) return
           this.pointer = null
           // Posição do ponteiro nas unidades do viewBox (1000 x 300).
           const position = e => {
@@ -132,6 +122,13 @@ defmodule QuizProjectWeb.BodyMetricsLive.Charts do
         nearest(x) {
           const xs = JSON.parse(this.el.dataset.xs)
           return xs.reduce((best, value, i) => Math.abs(value - x) < Math.abs(xs[best] - x) ? i : best, 0)
+        },
+        cards() {
+          return this.el.closest("[data-hover-scope]").querySelectorAll("[data-series-card]")
+        },
+        tone(el, tone) {
+          if (tone) el.dataset.tone = tone
+          else delete el.dataset.tone
         },
         targets() {
           return this.el.closest("[data-hover-scope]").querySelectorAll("[data-hover]")
@@ -171,8 +168,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Charts do
             const width = path.dataset.series === "line" ? "4px" : path.dataset.series ? "" : "7px"
             path.style.strokeWidth = active ? width : ""
           }
-          const scope = this.el.closest("[data-hover-scope]")
-          for (const card of scope.querySelectorAll("[data-series-card]")) {
+          for (const card of this.cards()) {
             card.toggleAttribute("data-active", card.dataset.seriesCard === id)
           }
         },
@@ -183,13 +179,18 @@ defmodule QuizProjectWeb.BodyMetricsLive.Charts do
           line.style.display = ""
 
           const point = JSON.parse(this.el.dataset.points)[this.nearest(this.pointer.x)]
-          this.saved ||= new Map([...this.targets()].map(el => [el, el.textContent]))
+          this.saved ||= {
+            texts: new Map([...this.targets()].map(el => [el, el.textContent])),
+            tones: new Map([...this.cards()].map(el => [el, el.dataset.tone]))
+          }
           this.targets().forEach(el => el.textContent = point[el.dataset.hover] ?? "")
+          this.cards().forEach(el => this.tone(el, point[`${el.dataset.seriesCard}-tone`]))
           this.highlight(this.seriesAt(this.pointer))
         },
         restore() {
           this.el.querySelector("[data-hover-line]").style.display = "none"
-          this.saved?.forEach((text, el) => el.textContent = text)
+          this.saved?.texts.forEach((text, el) => el.textContent = text)
+          this.saved?.tones.forEach((tone, el) => this.tone(el, tone))
           this.saved = null
           this.highlight(null)
         }

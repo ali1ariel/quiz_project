@@ -449,9 +449,17 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
             class="max-md:rounded-2xl max-md:border max-md:border-base-300 max-md:bg-base-200"
           >
             <.section_toggle id={id} open={id in @open_sections} title={title} hint={hint} />
-            <h2 class="hidden pb-3 text-sm font-semibold opacity-60 md:block">{title}</h2>
             <div class={["max-md:px-3 max-md:pb-3", id not in @open_sections && "max-md:hidden"]}>
-              <.metric_cards cards={cards} x_labels={@x_labels} charts?={@count > 1} class={grid} />
+              <div class="flex items-baseline justify-between gap-2 pb-2 md:pb-3">
+                <h2 class="hidden text-sm font-semibold opacity-60 md:block">{title}</h2>
+                <span :if={@count > 1} class="ml-auto text-xs tabular-nums opacity-60">
+                  {Enum.join(@x_labels, " – ")}
+                </span>
+              </div>
+              <.metric_cards cards={cards} charts?={@count > 1} class={grid} />
+              <p :if={Enum.any?(cards, &estimated?/1)} class="pt-2 text-[11px] opacity-60">
+                ≈ valor estimado
+              </p>
             </div>
           </section>
 
@@ -496,4 +504,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   end
 
   defp card_value(cards, key), do: cards[key].value
+
+  defp estimated?(%{note: "≈" <> _}), do: true
+  defp estimated?(_card), do: false
 end

@@ -191,9 +191,45 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
     assert %{"date" => "03/03 08:00", "weight" => "69,0 kg", "weight-delta" => "−1,0 kg"} = last
 
     # Cada texto tem onde aparecer no cabeçalho.
-    for key <- Map.keys(first) do
+    # O peso e a gordura caíram: melhora. O tom acompanha o hover.
+    assert %{"weight-tone" => nil} = first
+    assert %{"weight-tone" => "better", "fat_mass-tone" => "better"} = last
+    assert has_element?(view, ~s(#body-metrics-line-weight[data-tone="better"]))
+
+    for key <- Map.keys(first), not String.ends_with?(key, "-tone") do
       assert has_element?(view, ~s([data-hover-scope] [data-hover="#{key}"]))
     end
+  end
+
+  test "card marca mínimo e máximo, e destaca o atual mesmo quando é um deles", %{
+    conn: conn,
+    user: user
+  } do
+    # A água termina no meio do caminho; a proteína, no máximo.
+    import!(user, """
+    DATE,TIME,SOURCE,WEIGHT,BODY_FAT,WATER,PROTEIN,BONE,MUSCLE
+    2026-01-02,08:00:00,x,70,28,50,13,3.2,66
+    2026-01-03,08:00:00,x,70,28,56,13,3.2,66
+    2026-01-04,08:00:00,x,70,28,52,14,3.2,66
+    """)
+
+    {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    water = "#body-metrics-card-water"
+    protein = "#body-metrics-card-protein"
+
+    assert has_element?(view, water <> " [data-ref=extreme]", "56,0")
+    assert has_element?(view, water <> " [data-ref=extreme]", "50,0")
+    assert has_element?(view, water <> " [data-ref=current]", "52,0")
+    # No máximo, o atual não ganha linha própria: o extremo é que é destacado.
+    assert has_element?(view, protein <> " [data-ref=current]", "14,0")
+    assert has_element?(view, protein <> " [data-ref=extreme]", "13,0")
+    refute has_element?(view, protein <> " [data-ref=extreme]", "14,0")
+    refute has_element?(view, water, "false")
+
+    # Água e proteína subiram: melhora. Gordura subcutânea sem mudança: neutro.
+    assert has_element?(view, water <> ~s([data-tone="better"]))
+    assert has_element?(view, protein <> ~s([data-tone="better"]))
+    refute has_element?(view, "#body-metrics-card-subcutaneous_fat[data-tone]")
   end
 
   test "diferença que arredonda para zero não sai com sinal negativo", %{conn: conn, user: user} do
