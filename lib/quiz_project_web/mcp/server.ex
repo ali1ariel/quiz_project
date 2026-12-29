@@ -34,9 +34,15 @@ defmodule QuizProjectWeb.Mcp.Server do
   desempenho em quizzes (get_quiz_performance).
   - Quizzes: criação, edição, validação e publicação. Ferramentas: list_quizzes e demais *_quiz*.
   - Loja e métricas: create_product e get_metrics.
+  - Saúde (medições corporais): para analisar a evolução, comece por get_body_summary; use \
+  get_body_trend para a série por medição, semana ou mês e compare_body_periods para dois \
+  intervalos. Registros: list_body_measurements, get_body_measurement, create_body_measurement, \
+  update_body_measurement, delete_body_measurement (apaga de vez: confirme antes) e \
+  import_body_measurements (CSV do openScale). "better"/"worse" seguem uma convenção geral \
+  (better_when), não são avaliação médica.
 
-  Leituras não pedem escopo; escritas pedem (quizzes:write, plans:write, routines:write, \
-  priorities:write, store:write).
+  Leituras não pedem escopo, exceto as de Saúde (body_metrics:read); escritas pedem (quizzes:write, plans:write, routines:write, \
+  priorities:write, store:write, body_metrics:write).
   """
 
   @doc """

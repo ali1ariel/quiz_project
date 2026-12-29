@@ -7,7 +7,6 @@ defmodule QuizProjectWeb.Mcp.Tools do
 
   import QuizProjectWeb.Mcp.Result
 
-  alias QuizProject.BodyMetrics
   alias QuizProject.Metrics
   alias QuizProject.Plans
   alias QuizProject.Plans.Transfer
@@ -16,7 +15,7 @@ defmodule QuizProjectWeb.Mcp.Tools do
   alias QuizProjectWeb.Api.{Params, Serializer}
 
   alias QuizProjectWeb.Mcp.{
-    Args,
+    BodyTools,
     DayTools,
     HabitTools,
     PlanTools,
@@ -25,7 +24,15 @@ defmodule QuizProjectWeb.Mcp.Tools do
     StudyTools
   }
 
-  @extensions [RoutineTools, PriorityTools, DayTools, HabitTools, PlanTools, StudyTools]
+  @extensions [
+    RoutineTools,
+    PriorityTools,
+    DayTools,
+    HabitTools,
+    PlanTools,
+    StudyTools,
+    BodyTools
+  ]
 
   @write_scope "quizzes:write"
   @publish_scope "quizzes:publish"
@@ -136,17 +143,6 @@ defmodule QuizProjectWeb.Mcp.Tools do
           "para auditar se os preços da loja fazem sentido perto do ritmo de ganho de pontos.",
       scope: nil,
       properties: %{},
-      required: []
-    },
-    "list_body_measurements" => %{
-      description:
-        "Medições corporais (aba Saúde) da conta, da mais antiga para a mais nova: peso e " <>
-          "massas em kg, percentuais em %, TMB em kcal. from e to (AAAA-MM-DD) são opcionais.",
-      scope: nil,
-      properties: %{
-        "from" => %{type: "string", description: "Primeiro dia, AAAA-MM-DD"},
-        "to" => %{type: "string", description: "Último dia, AAAA-MM-DD"}
-      },
       required: []
     },
     "list_quizzes" => %{
@@ -353,16 +349,6 @@ defmodule QuizProjectWeb.Mcp.Tools do
 
   defp run("get_metrics", _args, user) do
     ok(Metrics.overview(user))
-  end
-
-  defp run("list_body_measurements", args, user) do
-    with {:ok, from} <- Args.date(args["from"], nil),
-         {:ok, to} <- Args.date(args["to"], nil) do
-      list = BodyMetrics.list_measurements(user, from: from, to: to)
-      ok(%{measurements: Enum.map(list, &Serializer.body_measurement/1)})
-    else
-      {:error, errors} -> domain_error(errors)
-    end
   end
 
   defp run("list_quizzes", _args, user) do

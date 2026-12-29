@@ -8,6 +8,8 @@ defmodule QuizProject.BodyMetrics do
   alias QuizProject.BodyMetrics.Csv
   alias QuizProject.BodyMetrics.Measurement
 
+  @percentages ~w(body_fat water muscle protein subcutaneous_fat)a
+
   resources do
     resource Measurement
   end
@@ -41,6 +43,104 @@ defmodule QuizProject.BodyMetrics do
 
   # Meia-noite de Brasília (UTC-3 fixo, ver `QuizProject.Priorities.Clock`).
   defp start_of_day(date), do: DateTime.new!(date, ~T[03:00:00])
+
+  @doc "Os valores de métrica presentes em `params` (chaves texto); `nil` fica, para apagar."
+  def values_from_params(params) do
+    for key <- Measurement.metrics(), Map.has_key?(params, Atom.to_string(key)), into: %{} do
+      {key, params[Atom.to_string(key)]}
+    end
+  end
+
+  @doc """
+  Data e hora ISO 8601 de uma medição; sem fuso, é horário de Brasília. Ausente
+  vira agora.
+  """
+  def parse_measured_at(nil), do: {:ok, DateTime.utc_now()}
+
+  def parse_measured_at(text) when is_binary(text) do
+    with {:error, _} <- DateTime.from_iso8601(text),
+         local = if(String.length(text) == 16, do: text <> ":00", else: text),
+         {:ok, naive} <- NaiveDateTime.from_iso8601(local) do
+      {:ok, naive |> DateTime.from_naive!("Etc/UTC") |> DateTime.add(3, :hour)}
+    else
+      {:ok, datetime, _offset} -> {:ok, datetime}
+      _ -> {:error, "measured_at inválido, use ISO 8601"}
+    end
+  end
+
+  def parse_measured_at(_value), do: {:error, "measured_at inválido, use ISO 8601"}
+
+  @doc "Uma medição do usuário."
+  def get_measurement(user, id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %Measurement{} = measurement <-
+           Measurement
+           |> Ash.Query.filter(id == ^id and user_id == ^user.id)
+           |> Ash.read_one!(authorize?: false) do
+      {:ok, measurement}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Registra uma medição lançada fora da balança. Como na importação, precisa de
+  peso e composição, e só cabe uma por minuto.
+  """
+  def create_measurement(user, %{measured_at: %DateTime{} = at} = attrs) do
+    at = %{DateTime.truncate(at, :second) | second: 0}
+
+    with :ok <- check_values(attrs),
+         [] <- Ash.read!(at_minute(user, at), authorize?: false) do
+      attrs
+      |> Map.merge(%{user_id: user.id, measured_at: at})
+      |> then(&Ash.Changeset.for_create(Measurement, :create, &1, authorize?: false))
+      |> Ash.create()
+    else
+      {:error, message} -> {:error, message}
+      _taken -> {:error, "Já existe uma medição neste minuto."}
+    end
+  end
+
+  @doc "Corrige os valores de uma medição; `nil` apaga o campo."
+  def update_measurement(user, id, changes) do
+    with {:ok, measurement} <- get_measurement(user, id),
+         :ok <- check_values(Map.merge(Map.take(measurement, Measurement.metrics()), changes)) do
+      measurement
+      |> Ash.Changeset.for_update(:update, changes, authorize?: false)
+      |> Ash.update()
+    end
+  end
+
+  def delete_measurement(user, id) do
+    with {:ok, measurement} <- get_measurement(user, id) do
+      Ash.destroy(measurement, authorize?: false)
+    end
+  end
+
+  defp at_minute(user, at),
+    do: Ash.Query.filter(Measurement, user_id == ^user.id and measured_at == ^at)
+
+  defp check_values(values) do
+    values = Map.take(values, Measurement.metrics())
+
+    cond do
+      Enum.any?(values, fn {_, v} -> v != nil and not (is_number(v) and v >= 0) end) ->
+        {:error, "Os valores precisam ser números não negativos."}
+
+      Enum.any?(@percentages, &(is_number(values[&1]) and values[&1] > 100)) ->
+        {:error, "Percentuais vão de 0 a 100."}
+
+      not (is_number(values[:weight]) and values[:weight] > 0) ->
+        {:error, "Informe o peso."}
+
+      not Measurement.composition?(values) ->
+        {:error, "Informe ao menos um dado de composição além do peso."}
+
+      true ->
+        :ok
+    end
+  end
 
   @doc """
   Lê um CSV e compara com o que já existe, sem gravar nada. Devolve

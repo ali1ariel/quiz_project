@@ -22,7 +22,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
      socket
      |> assign(
        page_title: "Saúde",
-       preset: "all",
+       preset: "30",
        from: nil,
        to: nil,
        picker: nil,

@@ -71,13 +71,28 @@ defmodule QuizProjectWeb.Api.Serializer do
     }
   end
 
+  # Os derivados vêm calculados: o que a balança não envia é estimado aqui.
   def body_measurement(measurement) do
+    alias QuizProject.BodyMetrics.{Analysis, Measurement, Series}
+
+    derived =
+      Map.new(
+        ~w(fat_mass muscle_mass subcutaneous_fat subcutaneous_mass)a,
+        fn key ->
+          value = Series.value(measurement, key)
+          {key, value && Float.round(value / 1, 2)}
+        end
+      )
+
     measurement
-    |> Map.take(QuizProject.BodyMetrics.Measurement.metrics())
+    |> Map.take(Measurement.metrics())
+    |> Map.merge(derived)
     |> Map.merge(%{
       id: measurement.id,
       measured_at: datetime(measurement.measured_at),
-      source: measurement.source
+      date: Analysis.local_date(measurement),
+      source: measurement.source,
+      subcutaneous_estimated: Series.estimated_subcutaneous?(measurement)
     })
   end
 

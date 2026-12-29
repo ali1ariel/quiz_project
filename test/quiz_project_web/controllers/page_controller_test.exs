@@ -40,6 +40,8 @@ defmodule QuizProjectWeb.PageControllerTest do
     assert document |> LazyHTML.query("#quizzes-mcp-tools table") |> Enum.any?()
     assert document |> LazyHTML.query("#store-mcp-tools table") |> Enum.any?()
     assert document |> LazyHTML.query("#metrics-mcp-tools table") |> Enum.any?()
+    assert document |> LazyHTML.query("#body-metrics-mcp-tools table") |> Enum.any?()
+    assert document |> LazyHTML.query("#endpoint-post-body-metrics table") |> Enum.any?()
     assert document |> LazyHTML.query("#endpoint-create-quiz table") |> Enum.any?()
     assert document |> LazyHTML.query("#endpoint-import-quiz table") |> Enum.any?()
     assert document |> LazyHTML.query("#endpoint-update-version table") |> Enum.any?()

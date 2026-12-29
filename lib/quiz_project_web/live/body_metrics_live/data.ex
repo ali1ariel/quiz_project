@@ -3,6 +3,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
   Contas e textos da aba Saúde: séries do gráfico principal, cards, valores da
   data marcada e formatação.
   """
+  alias QuizProject.BodyMetrics.Analysis
   alias QuizProject.BodyMetrics.Series
 
   # Sem o peso, que é o total, as três somam 100%.
@@ -13,21 +14,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
     {:weight, "Peso", "var(--bm-weight)", "2 4"}
   ]
 
-  # {campo, nome, unidade, casas decimais}
-  @measures [
-    {:weight, "Peso", "kg", 1},
-    {:body_fat, "Gordura corporal", "%", 1},
-    {:fat_mass, "Massa gorda", "kg", 2},
-    {:muscle_mass, "Massa muscular", "kg", 2},
-    {:bone, "Massa óssea", "kg", 1},
-    {:water, "Água corporal", "%", 1},
-    {:protein, "Proteína", "%", 1},
-    {:visceral_fat, "Gordura visceral", "", 0},
-    {:subcutaneous_fat, "Gordura subcutânea", "%", 1},
-    {:bmi, "IMC", "", 1},
-    {:bmr, "TMB", "kcal", 0},
-    {:metabolic_age, "Idade metabólica", "anos", 0}
-  ]
+  @measures Analysis.metrics()
 
   @summary [
     {:weight, "Peso", "kg", 1},
@@ -42,9 +29,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
   # A balança só registra inteiros: a média mostraria valores que não existem.
   @whole_numbers [:visceral_fat, :metabolic_age]
 
-  # Para que lado a medida melhora; as demais melhoram caindo.
-  @higher_is_better [:muscle_mass, :bone, :water, :protein, :bmr]
-
   @months ~w(jan fev mar abr mai jun jul ago set out nov dez)
 
   def measures, do: @measures
@@ -54,7 +38,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
 
   # Datas sempre em Brasília (UTC-3 fixo).
   defp local(m), do: DateTime.add(m.measured_at, -3, :hour)
-  def local_date(m), do: m |> local() |> DateTime.to_date()
+  defdelegate local_date(m), to: Analysis
   def day_month(%Date{} = date), do: Calendar.strftime(date, "%d/%m")
   def day_month(m), do: m |> local_date() |> day_month()
   def date_time(m), do: Calendar.strftime(local(m), "%d/%m %H:%M")
@@ -101,19 +85,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
     "#{sign}#{format(abs(diff), unit, decimals)}"
   end
 
-  @doc "Se a medida melhorou ou piorou; `nil` sem diferença ou sem comparação."
-  def tone(_key, value, start, _decimals) when is_nil(value) or is_nil(start), do: nil
-
-  def tone(key, value, start, decimals) do
-    # Arredonda como `delta/4`, para "±0,0" não ganhar cor.
-    diff = Float.round((value - start) / 1, decimals)
-
-    cond do
-      diff == 0 -> nil
-      diff > 0 == key in @higher_is_better -> :better
-      true -> :worse
-    end
-  end
+  defdelegate tone(key, value, start, decimals), to: Analysis
 
   @doc "Primeiro valor de cada métrica no intervalo: a base das variações."
   def start_values(visible) do

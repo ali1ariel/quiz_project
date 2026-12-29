@@ -112,6 +112,10 @@ defmodule QuizProjectWeb.Router do
     get "/metrics", MetricsController, :index
 
     get "/body-metrics", BodyMetricsController, :index
+    post "/body-metrics", BodyMetricsController, :create
+    get "/body-metrics/:id", BodyMetricsController, :show
+    patch "/body-metrics/:id", BodyMetricsController, :update
+    delete "/body-metrics/:id", BodyMetricsController, :delete
     post "/body-metrics/openscale", OpenScaleController, :webhook
 
     post "/products", ProductController, :create

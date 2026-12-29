@@ -42,6 +42,9 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
 
   defp entry(measurement), do: "#body-metrics-entry-#{measurement.id}"
 
+  # As medições dos testes têm datas fixas, fora dos 30 dias do intervalo inicial.
+  defp show_all(view), do: view |> element("#body-metrics-preset-all") |> render_click()
+
   test "estado vazio, navegação e instruções do openScale", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
 
@@ -65,6 +68,7 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
     assert BodyMetrics.list_measurements(user) == []
 
     view |> form("#body-metrics-import-form") |> render_submit()
+    show_all(view)
 
     assert length(BodyMetrics.list_measurements(user)) == 2
     assert has_element?(view, "#body-metrics-masses-chart path[data-series=line]")
@@ -77,6 +81,7 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
   test "o peso só entra no gráfico em kg", %{conn: conn, user: user} do
     import!(user, @csv)
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    show_all(view)
 
     assert has_element?(view, "#body-metrics-line-weight:not([disabled])")
 
@@ -102,6 +107,7 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
   test "a data marcada vem do clique, da barra ou do histórico", %{conn: conn, user: user} do
     [first, last] = import!(user, @csv)
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    show_all(view)
 
     hook = "QuizProjectWeb.BodyMetricsLive.Charts.PickPoint"
     assert has_element?(view, ~s(#body-metrics-masses-chart[phx-hook="#{hook}"]))
@@ -127,6 +133,7 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
   test "painel mostra as medidas da data marcada", %{conn: conn, user: user} do
     import!(user, @csv)
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    show_all(view)
 
     refute has_element?(view, "#body-metrics-panel")
     view |> element("#body-metrics-panel-open") |> render_click()
@@ -146,6 +153,7 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
   test "período escolhido no calendário ou nos campos de data", %{conn: conn, user: user} do
     import!(user, @csv)
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    show_all(view)
 
     view |> element("#body-metrics-preset-custom") |> render_click()
     assert has_element?(view, "#body-metrics-calendar-apply[disabled]")
@@ -178,6 +186,7 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
   test "o gráfico leva os textos do cabeçalho de cada medição", %{conn: conn, user: user} do
     import!(user, @csv)
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    show_all(view)
 
     [json] =
       view
@@ -214,6 +223,7 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
     """)
 
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    show_all(view)
     water = "#body-metrics-card-water"
     protein = "#body-metrics-card-protein"
 
@@ -240,14 +250,33 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
     """)
 
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    show_all(view)
     view |> element("#body-metrics-panel-open") |> render_click()
 
     assert has_element?(view, "#body-metrics-measure-weight", "±0,0 kg")
   end
 
+  test "o intervalo inicial são os últimos 30 dias", %{conn: conn, user: user} do
+    today = QuizProject.Priorities.Clock.today()
+
+    [old, recent] =
+      import!(user, """
+      DATE,TIME,SOURCE,WEIGHT,BODY_FAT,WATER,PROTEIN,BONE,MUSCLE
+      #{Date.add(today, -30)},08:00:00,x,70,28,52,14,3.2,66
+      #{Date.add(today, -29)},08:00:00,x,69,27,53,14,3.2,67
+      """)
+
+    {:ok, view, _html} = live(conn, ~p"/body-metrics")
+
+    assert has_element?(view, ~s(#body-metrics-preset-30[aria-pressed="true"]))
+    assert has_element?(view, entry(recent))
+    refute has_element?(view, entry(old))
+  end
+
   test "no celular as seções abrem e fecham", %{conn: conn, user: user} do
     import!(user, @csv)
     {:ok, view, _html} = live(conn, ~p"/body-metrics")
+    show_all(view)
 
     assert has_element?(view, ~s(#body-metrics-section-masses[aria-expanded="true"]))
     assert has_element?(view, ~s(#body-metrics-section-body[aria-expanded="false"]))
