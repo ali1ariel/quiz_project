@@ -411,6 +411,12 @@ html[data-skin="neutro"][data-theme="dark"] {
 
 /* ---------- camada de componentes dirigida pela skin ---------- */
 
+/* Reserva o lugar da barra de rolagem, para a tela não andar de lado entre
+   páginas curtas e longas. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   font-family: var(--skin-font-body, system-ui, sans-serif);
 }
@@ -1171,7 +1177,36 @@ h1, h2, h3 {
   --bm-fat: #ff9a52;
 }
 
+/* Estágios do sono nas telas do relógio. */
+.body-day {
+  --sleep-awake: #e07a35;
+  --sleep-rem: #35a7d6;
+  --sleep-light: #4a7fd8;
+  --sleep-deep: #24408e;
+}
+
+[data-theme="dark"] .body-day {
+  --sleep-awake: #f59e66;
+  --sleep-rem: #8fd8f7;
+  --sleep-light: #5b93ee;
+  --sleep-deep: #3d5bbd;
+}
+
+.body-day [data-stage="awake"] { background: var(--sleep-awake); }
+.body-day [data-stage="rem"] { background: var(--sleep-rem); }
+.body-day [data-stage="light"] { background: var(--sleep-light); }
+.body-day [data-stage="deep"] { background: var(--sleep-deep); }
+
+/* O estágio escolhido na legenda apaga os outros no mapa. */
+.body-day [data-highlight="awake"] [data-stage]:not([data-stage="awake"]),
+.body-day [data-highlight="rem"] [data-stage]:not([data-stage="rem"]),
+.body-day [data-highlight="light"] [data-stage]:not([data-stage="light"]),
+.body-day [data-highlight="deep"] [data-stage]:not([data-stage="deep"]) {
+  opacity: 0.15;
+}
+
 /* No escuro, o botão escolhido precisa clarear em relação ao trilho. */
-[data-theme="dark"] .body-metrics .bm-seg [aria-pressed="true"] {
+[data-theme="dark"] .body-metrics .bm-seg [aria-pressed="true"],
+[data-theme="dark"] .body-metrics .bm-seg [aria-current="page"] {
   background: color-mix(in srgb, var(--color-base-content) 18%, var(--color-base-300));
 }

@@ -62,7 +62,8 @@ defmodule QuizProjectWeb.PlansExecutionLiveTest do
       stopped = stopped_run(plan, at(86_400))
 
       open_id = clock_for(plan)
-      {:ok, _} = Clocks.play(open_id, now: at(172_800))
+      # Começa agora: com data fixa, o contador já teria vencido.
+      {:ok, _} = Clocks.play(open_id, now: DateTime.utc_now())
       open = History.last_session(open_id)
 
       {:ok, view, _html} = live(conn, ~p"/plans/#{plan.id}/history")

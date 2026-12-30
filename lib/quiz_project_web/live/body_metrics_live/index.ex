@@ -1,6 +1,7 @@
 defmodule QuizProjectWeb.BodyMetricsLive.Index do
   @moduledoc """
-  Aba Saúde: massas e peso, indicadores e histórico das medições, num intervalo escolhido.
+  Aba Saúde: massas e peso, indicadores e histórico das medições, num intervalo
+  escolhido ou num dia só.
   """
   use QuizProjectWeb, :live_view
 
@@ -8,10 +9,13 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   alias QuizProject.BodyMetrics.Series
   alias QuizProject.Priorities.Clock
   alias QuizProjectWeb.BodyMetricsLive.Data
+  alias QuizProjectWeb.BodyMetricsLive.Period
+  alias QuizProjectWeb.BodyMetricsLive.PeriodPicker
 
   import QuizProjectWeb.BodyMetricsLive.Components
-  import QuizProjectWeb.BodyMetricsLive.ImportModal
+  import QuizProjectWeb.BodyMetricsLive.DayComponents, only: [day_nav: 1]
   import QuizProjectWeb.BodyMetricsLive.Period
+  import QuizProjectWeb.BodyMetricsLive.Tabs
 
   @history_size 4
   @sections ~w(masses body metabolism history)
@@ -25,7 +29,10 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
        preset: "30",
        from: nil,
        to: nil,
-       picker: nil,
+       day: nil,
+       query: [],
+       month: nil,
+       today: Clock.today(),
        average?: true,
        unit: "kg",
        view: "lines",
@@ -38,57 +45,56 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
        history_ids: MapSet.new(),
        marked_id: nil
      )
-     |> reset_import(false)
+     |> PeriodPicker.setup(:body)
      |> stream_configure(:history, dom_id: &"body-metrics-entry-#{&1.id}")
-     |> allow_upload(:csv,
-       accept: ~w(.csv),
-       max_entries: 1,
-       max_file_size: 2_000_000,
-       auto_upload: true,
-       progress: &handle_progress/3
-     )
      |> load()}
   end
 
+  # O período vem do endereço, o mesmo nas quatro abas de Saúde.
   @impl true
-  def handle_event("preset", %{"id" => "custom"}, socket),
-    do: {:noreply, assign(socket, picker: new_picker(socket.assigns))}
+  def handle_params(params, _uri, socket) do
+    today = Clock.today()
+
+    period =
+      case {Period.from_params(params, today), Date.from_iso8601(params["date"] || "")} do
+        {{preset, from, to, query}, _} ->
+          [preset: preset, from: from, to: to, day: nil, query: query]
+
+        {nil, {:ok, date}} ->
+          day = Enum.min([date, today], Date)
+          [preset: "1", day: day, query: [date: Date.to_iso8601(day)]]
+
+        {nil, _} ->
+          if params["period"] == "1",
+            do: [preset: "1", day: latest_day(socket, today), query: [period: "1"]],
+            else: [preset: "30", day: nil, query: [period: "30"]]
+      end
+
+    {:noreply,
+     socket
+     |> assign(period)
+     |> assign(today: today, month: nil, picker: nil)
+     |> reselect()}
+  end
+
+  @impl true
+  def handle_event("preset", %{"id" => "1"}, %{assigns: %{preset: "1"}} = socket),
+    do: {:noreply, assign(socket, picker: nil)}
+
+  def handle_event("preset", %{"id" => "1"}, socket),
+    do: {:noreply, patch_period(socket, period: "1")}
 
   def handle_event("preset", %{"id" => id}, socket) when id in ~w(7 30 90 all),
-    do: {:noreply, socket |> assign(preset: id, picker: nil) |> reselect()}
+    do: {:noreply, patch_period(socket, period: id)}
 
-  def handle_event(
-        "picker_month",
-        %{"step" => step},
-        %{assigns: %{picker: %{} = picker}} = socket
-      )
+  def handle_event("toggle_calendar", _params, %{assigns: %{day: %Date{} = day}} = socket) do
+    month = if !socket.assigns.month, do: Date.beginning_of_month(day)
+    {:noreply, assign(socket, month: month)}
+  end
+
+  def handle_event("month", %{"step" => step}, %{assigns: %{month: %Date{} = month}} = socket)
       when step in ~w(-1 1) do
-    month = Date.shift(picker.month, month: String.to_integer(step))
-    {:noreply, assign(socket, picker: %{picker | month: month})}
-  end
-
-  def handle_event("picker_day", %{"date" => date}, %{assigns: %{picker: %{} = picker}} = socket) do
-    case Date.from_iso8601(date) do
-      {:ok, day} -> {:noreply, assign(socket, picker: pick_day(picker, day))}
-      _ -> {:noreply, socket}
-    end
-  end
-
-  def handle_event(
-        "picker_apply",
-        _params,
-        %{assigns: %{picker: %{from: from} = picker}} = socket
-      )
-      when not is_nil(from),
-      do: {:noreply, apply_range(socket, from, picker.to || from)}
-
-  def handle_event("picker_cancel", _params, socket), do: {:noreply, assign(socket, picker: nil)}
-
-  def handle_event("range", %{"from" => from, "to" => to}, socket) do
-    case {Date.from_iso8601(from), Date.from_iso8601(to)} do
-      {{:ok, from}, {:ok, to}} -> {:noreply, apply_range(socket, from, to)}
-      _ -> {:noreply, socket}
-    end
+    {:noreply, assign(socket, month: Date.shift(month, month: String.to_integer(step)))}
   end
 
   def handle_event("average", %{"id" => id}, socket) when id in ~w(1 7),
@@ -141,75 +147,14 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
     {:noreply, stream_history(socket)}
   end
 
-  def handle_event("open_import", _params, socket), do: {:noreply, reset_import(socket, true)}
+  defp patch_period(socket, query),
+    do: socket |> assign(picker: nil) |> push_patch(to: period_path(:body, query))
 
-  def handle_event("close_import", _params, socket) do
-    socket =
-      Enum.reduce(socket.assigns.uploads.csv.entries, socket, &cancel_upload(&2, :csv, &1.ref))
-
-    {:noreply, reset_import(socket, false)}
-  end
-
-  def handle_event("validate_import", _params, socket), do: {:noreply, socket}
-
-  def handle_event("import", _params, %{assigns: %{preview: %{} = preview}} = socket) do
-    case BodyMetrics.import_measurements(socket.assigns.current_user, preview) do
-      {:ok, count} ->
-        {:noreply,
-         socket
-         |> reset_import(false)
-         |> assign(pinned: nil)
-         |> load()
-         |> put_flash(:info, imported_message(count))}
-
-      {:error, _} ->
-        {:noreply, assign(socket, import_error: "Não foi possível gravar as medições.")}
+  defp latest_day(socket, today) do
+    case List.last(socket.assigns.measurements) do
+      nil -> today
+      latest -> Data.local_date(latest)
     end
-  end
-
-  def handle_event("import", _params, socket), do: {:noreply, socket}
-
-  defp handle_progress(:csv, %{done?: true} = entry, socket) do
-    content =
-      consume_uploaded_entry(socket, entry, fn %{path: path} -> {:ok, File.read!(path)} end)
-
-    socket = assign(socket, file_name: entry.client_name)
-
-    case BodyMetrics.preview_import(socket.assigns.current_user, content) do
-      {:ok, preview} -> {:noreply, assign(socket, preview: preview, import_error: nil)}
-      {:error, message} -> {:noreply, assign(socket, preview: nil, import_error: message)}
-    end
-  end
-
-  defp handle_progress(:csv, _entry, socket), do: {:noreply, socket}
-
-  defp reset_import(socket, open?) do
-    assign(socket, import_open?: open?, file_name: nil, preview: nil, import_error: nil)
-  end
-
-  defp imported_message(1), do: "1 medição importada."
-  defp imported_message(count), do: "#{count} medições importadas."
-
-  defp new_picker(%{preset: preset, from: from, to: to}) do
-    {from, to} = if preset == "custom", do: {from, to}, else: {nil, nil}
-    %{from: from, to: to, month: Date.beginning_of_month(to || Clock.today())}
-  end
-
-  # Primeiro clique abre o intervalo; o segundo fecha; o terceiro recomeça.
-  defp pick_day(%{from: from, to: nil} = picker, day) when not is_nil(from) do
-    if Date.before?(day, from),
-      do: %{picker | from: day},
-      else: %{picker | to: day}
-  end
-
-  defp pick_day(picker, day), do: %{picker | from: day, to: nil}
-
-  defp apply_range(socket, from, to) do
-    {from, to} = if Date.after?(from, to), do: {to, from}, else: {from, to}
-
-    socket
-    |> assign(preset: "custom", from: from, to: to, picker: nil)
-    |> reselect()
   end
 
   # Mudou o intervalo: a data marcada volta para a mais recente.
@@ -228,20 +173,36 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
     %{measurements: all} = a = socket.assigns
     visible = Enum.filter(all, &in_range?(Data.local_date(&1), a))
     layout = Series.layout(visible)
+    previous = previous_measurement(all, visible, a)
+    # Num dia só, as variações partem da última medição antes dele.
+    compared = List.wrap(previous) ++ visible
 
     socket
     |> assign(
+      previous: previous,
       visible: visible,
       axis: layout,
       xs: Enum.map(visible, &Float.round(Series.x(layout, &1) / 1, 1)),
-      start: Data.start_values(visible),
+      start: Data.start_values(if previous, do: [previous], else: visible),
       x_labels: x_labels(visible),
       masses: Data.masses(visible, all, layout, a),
-      cards: Data.cards(visible, all, layout, a.average?)
+      cards:
+        Data.cards(
+          compared,
+          all,
+          Series.layout(compared),
+          a.average? and is_nil(previous)
+        )
     )
     |> select()
     |> stream_history()
   end
+
+  defp previous_measurement(all, [_ | _], %{preset: "1", day: day}) do
+    all |> Enum.reverse() |> Enum.find(&Date.before?(Data.local_date(&1), day))
+  end
+
+  defp previous_measurement(_all, _visible, _assigns), do: nil
 
   # Recalcula o que depende só da data marcada.
   defp select(socket) do
@@ -253,7 +214,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
     assign(socket,
       row: row,
       marked_id: row && row.id,
-      selected: Data.selected(row, start, last > 0),
+      selected: Data.selected(row, start, last > 0 or socket.assigns.previous != nil),
       slices: Data.slices(row),
       cursor_x: row && Enum.at(xs, index)
     )
@@ -283,6 +244,8 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
 
   defp in_range?(date, %{preset: "all"}), do: date != nil
 
+  defp in_range?(date, %{preset: "1", day: day}), do: date == day
+
   defp in_range?(date, %{preset: "custom", from: from, to: to}),
     do: not Date.before?(date, from) and not Date.after?(date, to)
 
@@ -295,21 +258,39 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   @impl true
   def render(assigns) do
     custom? = assigns.preset == "custom"
+    day? = assigns.preset == "1"
+
+    since =
+      cond do
+        day? -> assigns.previous && Data.day_month(assigns.previous)
+        match?([_, _ | _], assigns.visible) -> Data.day_month(hd(assigns.visible))
+        true -> nil
+      end
+
+    # A data de comparação só aparece quando o intervalo termina hoje.
+    dated? =
+      case assigns do
+        %{preset: "1", day: day} -> day == assigns.today
+        %{preset: "custom", to: to} -> to == assigns.today
+        _ -> true
+      end
 
     assigns =
       assign(assigns,
+        dated?: dated?,
         history_size: @history_size,
         count: length(assigns.visible),
         latest: List.last(assigns.visible),
         date: assigns.row && Data.date_time(assigns.row),
-        since: match?([_, _ | _], assigns.visible) && Data.day_month(hd(assigns.visible)),
+        day?: day?,
+        charts?: not day? and length(assigns.visible) > 1,
         range: custom? && Data.range_label(assigns.from, assigns.to),
         body_cards: Enum.map(Data.body_cards(), &assigns.cards[&1]),
         metabolism_cards: Enum.map(Data.metabolism_cards(), &assigns.cards[&1])
       )
 
     # `false` não serve como atributo ausente nos componentes.
-    assigns = assign(assigns, since: assigns.since || nil, range: assigns.range || nil)
+    assigns = assign(assigns, since: since, range: assigns.range || nil)
 
     ~H"""
     <Layouts.app
@@ -319,51 +300,34 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
       active_nav={:body_metrics}
     >
       <div class="body-metrics mx-auto max-w-6xl space-y-4">
-        <header class="flex flex-wrap items-center justify-between gap-3">
-          <div class="min-w-0 max-md:flex-1">
-            <h1 class="text-2xl font-bold tracking-tight">Saúde</h1>
-            <%= if @measurements != [] do %>
-              <p :if={!@range && @latest} class="text-xs opacity-60 md:text-sm">
-                <span class="hidden md:inline">Última medição em </span>{Data.date_time(@latest)} · {Data.count_label(
-                  @count
-                )}
-              </p>
-              <p :if={@range} class="hidden text-sm md:block">
-                <span class="opacity-60">{Data.count_label(@count)} · </span>
-                <.range_button id="body-metrics-range-desktop" range={@range} />
-              </p>
-            <% end %>
-          </div>
+        <.page_header measurements={@visible} day?={@day?} range={@range} />
 
-          <div :if={@measurements != []} class="max-md:order-3 max-md:w-full md:ml-auto">
-            <.period preset={@preset} picker={@picker} measured={@measured} />
+        <div class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+          <.tabs active={:body} query={@query} />
+          <div :if={@measurements != []} class="flex items-start gap-2 md:ml-auto">
+            <div class="min-w-0 flex-1">
+              <.period
+                preset={@preset}
+                picker={@picker}
+                favorites={@favorites}
+                query={@query}
+                measured={@measured}
+              />
+            </div>
+            <%!-- Com gráfico, o botão fica junto dos controles dele; num dia, tudo já está na tela. --%>
+            <.panel_button :if={@row && !@charts? && !@day?} open?={@panel_open?} />
           </div>
+        </div>
 
-          <div :if={@measurements != []} class="flex gap-2">
-            <button
-              :if={@row}
-              type="button"
-              id="body-metrics-panel-open"
-              phx-click="toggle_panel"
-              aria-expanded={to_string(@panel_open?)}
-              aria-label="Todas as medidas"
-              title="Todas as medidas"
-              class="flex size-11 items-center justify-center rounded-full border border-primary text-primary transition hover:bg-primary/10 aria-expanded:bg-primary aria-expanded:text-primary-content"
-            >
-              <.icon name="hero-list-bullet" class="size-5" />
-            </button>
-            <button
-              type="button"
-              id="body-metrics-import-open"
-              phx-click="open_import"
-              aria-label="Importar medições"
-              title="Importar medições"
-              class="flex size-11 items-center justify-center rounded-full bg-primary text-primary-content transition hover:brightness-110"
-            >
-              <.icon name="hero-arrow-up-tray" class="size-5" />
-            </button>
-          </div>
-        </header>
+        <.day_nav
+          :if={@day? and @measurements != []}
+          view={:body}
+          date={@day}
+          today={@today}
+          month={@month}
+          recorded={@measured}
+          dots={Map.new(@measured, &{&1, "bg-primary"})}
+        />
 
         <.empty_state :if={@measurements == []} />
 
@@ -372,17 +336,33 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
           id="body-metrics-empty-range"
           class="rounded-2xl border border-dashed border-base-300 p-10 text-center opacity-60"
         >
-          Nenhuma medição no intervalo.
+          {if @day?, do: "Nenhuma medição neste dia.", else: "Nenhuma medição no intervalo."}
         </p>
 
-        <%= if @row do %>
+        <.day_measures
+          :if={@row && @day?}
+          selected={@selected}
+          slices={@slices}
+          since={@since}
+          dated?={@dated?}
+          time={Data.time(@row)}
+          note={@cards.subcutaneous_fat.note}
+        />
+
+        <%= if @row && !@day? do %>
           <div class={[
             "lg:grid lg:gap-4",
             @panel_open? && "lg:grid-cols-[minmax(0,1fr)_20rem]"
           ]}>
             <div class="min-w-0 space-y-4">
-              <.tiles selected={@selected} since={@since} />
-              <.summary_list selected={@selected} since={@since} count={@count} range={@range} />
+              <.tiles selected={@selected} since={@since} dated?={@dated?} />
+              <.summary_list
+                selected={@selected}
+                since={@since}
+                dated?={@dated?}
+                count={@count}
+                range={@range}
+              />
 
               <p
                 :if={@count == 1}
@@ -393,7 +373,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
               </p>
 
               <section
-                :if={@count > 1}
+                :if={@charts?}
                 id="body-metrics-masses"
                 class={[
                   "md:rounded-2xl md:border md:border-base-300 md:bg-base-200 md:p-4",
@@ -409,6 +389,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
                 />
                 <div class={["masses" not in @open_sections && "max-md:hidden"]}>
                   <.masses_chart
+                    panel_open?={@panel_open?}
                     masses={@masses}
                     selected={@selected}
                     unit={@unit}
@@ -432,6 +413,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
               slices={@slices}
               date={@date}
               since={@since}
+              dated?={@dated?}
               range={@range}
             />
           </div>
@@ -452,53 +434,46 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
             <div class={["max-md:px-3 max-md:pb-3", id not in @open_sections && "max-md:hidden"]}>
               <div class="flex items-baseline justify-between gap-2 pb-2 md:pb-3">
                 <h2 class="hidden text-sm font-semibold opacity-60 md:block">{title}</h2>
-                <span :if={@count > 1} class="ml-auto text-xs tabular-nums opacity-60">
+                <span :if={@charts?} class="ml-auto text-xs tabular-nums opacity-60">
                   {Enum.join(@x_labels, " – ")}
                 </span>
               </div>
-              <.metric_cards cards={cards} charts?={@count > 1} class={grid} />
+              <.metric_cards cards={cards} charts?={@charts?} class={grid} />
               <p :if={Enum.any?(cards, &estimated?/1)} class="pt-2 text-[11px] opacity-60">
                 ≈ valor estimado
               </p>
             </div>
           </section>
-
-          <section
-            id="body-metrics-history"
-            class="overflow-hidden rounded-2xl border border-base-300 bg-base-200"
-          >
-            <.section_toggle
-              id="history"
-              open={"history" in @open_sections}
-              title="Histórico"
-              hint={Data.count_label(@count)}
-            />
-            <h2 class="hidden px-4 py-3 font-bold md:block">Histórico</h2>
-            <div class={["history" not in @open_sections && "max-md:hidden"]}>
-              <.history
-                entries={@streams.history}
-                marked_id={@marked_id}
-                total={@count}
-                size={@history_size}
-                all?={@all_history?}
-              />
-            </div>
-          </section>
         <% end %>
+
+        <section
+          :if={@row && (!@day? || @count > 1)}
+          id="body-metrics-history"
+          class="overflow-hidden rounded-2xl border border-base-300 bg-base-200"
+        >
+          <.section_toggle
+            id="history"
+            open={"history" in @open_sections}
+            title="Histórico"
+            hint={Data.count_label(@count)}
+          />
+          <h2 class="hidden px-4 py-3 font-bold md:block">Histórico</h2>
+          <div class={["history" not in @open_sections && "max-md:hidden"]}>
+            <.history
+              entries={@streams.history}
+              marked_id={@marked_id}
+              total={@count}
+              size={@history_size}
+              all?={@all_history?}
+            />
+          </div>
+        </section>
 
         <.openscale_modal
           :if={@openscale_open?}
           url={url(~p"/api/v1/body-metrics/openscale")}
         />
       </div>
-
-      <.import_modal
-        :if={@import_open?}
-        upload={@uploads.csv}
-        file_name={@file_name}
-        preview={@preview}
-        error={@import_error}
-      />
     </Layouts.app>
     """
   end

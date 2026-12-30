@@ -6,6 +6,7 @@ defmodule QuizProject.BodyMetrics do
   require Ash.Query
 
   alias QuizProject.BodyMetrics.Csv
+  alias QuizProject.BodyMetrics.FavoritePeriod
   alias QuizProject.BodyMetrics.HealthRecord
   alias QuizProject.BodyMetrics.Measurement
 
@@ -14,6 +15,7 @@ defmodule QuizProject.BodyMetrics do
   resources do
     resource Measurement
     resource HealthRecord
+    resource FavoritePeriod
   end
 
   @doc """
@@ -110,6 +112,52 @@ defmodule QuizProject.BodyMetrics do
       (type != "energy_score" and start_at < ^local) or
         (type == "energy_score" and start_at < ^utc)
     )
+  end
+
+  @doc "Períodos favoritos do usuário, na ordem em que foram criados."
+  def list_favorite_periods(user) do
+    FavoritePeriod
+    |> Ash.Query.filter(user_id == ^user.id)
+    |> Ash.Query.sort(inserted_at: :asc, id: :asc)
+    |> Ash.read!(authorize?: false)
+  end
+
+  @doc """
+  Guarda um favorito (`:name`, `:starts_on`, `:ends_on`); com `id`, altera o que
+  já existe.
+  """
+  def save_favorite_period(user, attrs, id \\ nil)
+
+  def save_favorite_period(user, attrs, nil) do
+    FavoritePeriod
+    |> Ash.Changeset.for_create(:create, Map.put(attrs, :user_id, user.id), authorize?: false)
+    |> Ash.create()
+  end
+
+  def save_favorite_period(user, attrs, id) do
+    with {:ok, favorite} <- get_favorite_period(user, id) do
+      favorite
+      |> Ash.Changeset.for_update(:update, attrs, authorize?: false)
+      |> Ash.update()
+    end
+  end
+
+  def delete_favorite_period(user, id) do
+    with {:ok, favorite} <- get_favorite_period(user, id) do
+      Ash.destroy(favorite, authorize?: false)
+    end
+  end
+
+  defp get_favorite_period(user, id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %FavoritePeriod{} = favorite <-
+           FavoritePeriod
+           |> Ash.Query.filter(id == ^id and user_id == ^user.id)
+           |> Ash.read_one!(authorize?: false) do
+      {:ok, favorite}
+    else
+      _ -> {:error, :not_found}
+    end
   end
 
   @doc "Os valores de métrica presentes em `params` (chaves texto); `nil` fica, para apagar."

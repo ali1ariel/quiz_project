@@ -41,6 +41,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Data do
   defdelegate local_date(m), to: Analysis
   def day_month(%Date{} = date), do: Calendar.strftime(date, "%d/%m")
   def day_month(m), do: m |> local_date() |> day_month()
+  def time(m), do: Calendar.strftime(local(m), "%H:%M")
   def date_time(m), do: Calendar.strftime(local(m), "%d/%m %H:%M")
 
   @doc "Intervalo por extenso, como \"15 nov – 15 dez 2026\"."

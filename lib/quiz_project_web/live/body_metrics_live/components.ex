@@ -78,6 +78,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
 
   attr :selected, :map, required: true
   attr :since, :string, default: nil
+  attr :dated?, :boolean, default: true, doc: "se a data de comparação aparece"
 
   @doc "Os quatro números principais: cartões no desktop."
   def tiles(assigns) do
@@ -97,7 +98,8 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
           :if={@selected[key].start && @since}
           class={["text-xs font-semibold", toned(tone(@selected, key, decimals)) || "opacity-60"]}
         >
-          {variation(@selected[key], unit, decimals)} desde {@since}
+          {variation(@selected[key], unit, decimals)}
+          <span :if={@dated?}>desde {@since}</span>
         </p>
       </section>
     </div>
@@ -106,6 +108,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
 
   attr :selected, :map, required: true
   attr :since, :string, default: nil
+  attr :dated?, :boolean, default: true, doc: "se a data de comparação aparece"
   attr :count, :integer, required: true
   attr :range, :string, default: nil
 
@@ -119,7 +122,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
         <span class="opacity-60">{Data.count_label(@count)} · </span>
         <.range_button id="body-metrics-range-mobile" range={@range} />
       </p>
-      <p :if={!@range && @since} class="pb-1 text-right text-xs opacity-60">
+      <p :if={!@range && @since && @dated?} class="pb-1 text-right text-xs opacity-60">
         variação desde {@since}
       </p>
       <div
@@ -136,6 +139,39 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
         </span>
       </div>
     </section>
+    """
+  end
+
+  attr :measurements, :list, required: true, doc: "as medições do período"
+  attr :day?, :boolean, required: true
+  attr :range, :string, default: nil, doc: "intervalo escolhido, por extenso"
+
+  @doc "Título e resumo das medições do período, iguais nas quatro abas de Saúde."
+  def page_header(assigns) do
+    assigns =
+      assign(assigns,
+        latest: List.last(assigns.measurements),
+        count: length(assigns.measurements)
+      )
+
+    ~H"""
+    <header id="health-header">
+      <h1 class="text-2xl font-bold tracking-tight">Saúde</h1>
+      <%!-- A linha fica mesmo vazia, para as abas não mudarem de altura. --%>
+      <div class="min-h-4 md:min-h-5">
+        <p :if={!@range && @latest} class="text-xs opacity-60 md:text-sm">
+          <span class="hidden md:inline">
+            {if @day?, do: "Medição em", else: "Última medição em"}
+          </span>{Data.date_time(
+            @latest
+          )} · {Data.count_label(@count)}
+        </p>
+        <p :if={@range} class="hidden text-sm md:block">
+          <span class="opacity-60">{Data.count_label(@count)} · </span>
+          <.range_button id="body-metrics-range-desktop" range={@range} />
+        </p>
+      </div>
+    </header>
     """
   end
 
@@ -161,6 +197,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
   attr :slices, :list, required: true
   attr :date, :string, required: true
   attr :since, :string, default: nil
+  attr :dated?, :boolean, default: true, doc: "se a data de comparação aparece"
   attr :range, :string, default: nil
 
   @doc "Painel \"Todas as medidas\": lateral no desktop largo, sobe de baixo nos demais."
@@ -192,42 +229,107 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
         <p class="pb-2 text-xs opacity-60">
           {@date}
           <span :if={@range}> · <strong>{@range}</strong></span>
-          <span :if={!@range && @since}> · variação desde {@since}</span>
+          <span :if={!@range && @since && @dated?}> · variação desde {@since}</span>
         </p>
 
         <.donut :if={@slices != []} slices={@slices} weight={@selected.weight.value} />
 
-        <dl>
-          <div
-            :for={{key, name, unit, decimals} <- @measures}
-            id={"body-metrics-measure-#{key}"}
-            class="flex items-baseline gap-2 border-t border-base-300 py-2.5 text-sm"
-          >
-            <dt class={["flex-1", muted(tone(@selected, key, decimals))]}>{name}</dt>
-            <dd class="font-bold tabular-nums">
-              {Data.format(@selected[key].value, unit, decimals)}
-            </dd>
-            <dd class={[
-              "w-19 text-right text-xs font-semibold tabular-nums",
-              toned(tone(@selected, key, decimals)) || "opacity-60"
-            ]}>
-              {variation(@selected[key], unit, decimals)}
-            </dd>
-          </div>
-        </dl>
+        <.measure_list measures={@measures} selected={@selected} />
       </aside>
     </div>
     """
   end
 
+  attr :selected, :map, required: true
+  attr :slices, :list, required: true
+  attr :since, :string, default: nil
+  attr :dated?, :boolean, default: true, doc: "se a data de comparação aparece"
+  attr :note, :string, default: nil, doc: "massa da gordura subcutânea"
+  attr :time, :string, required: true, doc: "horário da medição"
+
+  @doc "Um dia do Corpo: a composição e todas as medidas num componente só."
+  def day_measures(assigns) do
+    assigns = assign(assigns, measures: Data.measures())
+
+    ~H"""
+    <section id="body-metrics-day" class="rounded-3xl border border-base-300 bg-base-200 p-4 md:p-6">
+      <div class="flex items-baseline justify-between gap-3 pb-4">
+        <h2 class="font-bold">
+          Medidas do dia
+          <span id="body-metrics-day-time" class="font-normal tabular-nums opacity-60">
+            · {@time}
+          </span>
+        </h2>
+        <p :if={@since && @dated?} class="text-xs opacity-60">variação desde {@since}</p>
+      </div>
+      <div class="gap-8 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)]">
+        <div :if={@slices != []} class="flex items-center justify-center pb-6 lg:pb-0">
+          <.donut slices={@slices} weight={@selected.weight.value} large?={true} />
+        </div>
+        <%!-- Blocos de mesma altura: as linhas se alinham entre as colunas. --%>
+        <dl class="grid grid-cols-2 gap-x-6 md:grid-cols-3 lg:col-start-2">
+          <div
+            :for={{key, name, unit, decimals} <- @measures}
+            id={"body-metrics-measure-#{key}"}
+            class="flex min-w-0 flex-col justify-center border-t border-base-300 py-3"
+          >
+            <dt class={["truncate text-xs", muted(tone(@selected, key, decimals))]}>{name}</dt>
+            <dd class="whitespace-nowrap text-2xl font-bold tabular-nums">
+              {Data.format(@selected[key].value, unit, decimals)}
+            </dd>
+            <dd class="flex min-h-4 justify-between gap-2 whitespace-nowrap text-xs tabular-nums">
+              <span class={["font-semibold", toned(tone(@selected, key, decimals)) || "opacity-60"]}>
+                {variation(@selected[key], unit, decimals)}
+              </span>
+              <span :if={key == :subcutaneous_fat && @note} class="opacity-60">{@note}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+    """
+  end
+
+  attr :measures, :list, required: true
+  attr :selected, :map, required: true
+
+  defp measure_list(assigns) do
+    ~H"""
+    <dl>
+      <div
+        :for={{key, name, unit, decimals} <- @measures}
+        id={"body-metrics-measure-#{key}"}
+        class="flex items-baseline gap-2 border-t border-base-300 py-2.5 text-sm"
+      >
+        <dt class={["flex-1", muted(tone(@selected, key, decimals))]}>
+          {name}
+        </dt>
+        <dd class="font-bold tabular-nums">
+          {Data.format(@selected[key].value, unit, decimals)}
+        </dd>
+        <dd class={[
+          "w-19 text-right text-xs font-semibold tabular-nums",
+          toned(tone(@selected, key, decimals)) || "opacity-60"
+        ]}>
+          {variation(@selected[key], unit, decimals)}
+        </dd>
+      </div>
+    </dl>
+    """
+  end
+
   attr :slices, :list, required: true
   attr :weight, :float, required: true
+  attr :large?, :boolean, default: false, doc: "rosca grande, com a legenda embaixo"
 
   defp donut(assigns) do
     ~H"""
-    <div id="body-metrics-donut" class="flex items-center gap-4 pb-3">
-      <div class="relative size-32 flex-none">
-        <svg viewBox="0 0 42 42" class="size-32" role="img" aria-label="Composição do peso">
+    <div
+      id="body-metrics-donut"
+      class={["flex items-center gap-4", if(@large?, do: "w-full flex-col", else: "pb-3")]}
+    >
+      <div class={["relative flex-none", if(@large?, do: "size-64", else: "size-32")]}>
+        <svg viewBox="0 0 42 42" class="size-full" role="img" aria-label="Composição do peso">
           <circle
             :for={slice <- @slices}
             cx="21"
@@ -243,15 +345,18 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
           />
         </svg>
         <div class="absolute inset-0 flex flex-col items-center justify-center">
-          <strong class="tabular-nums">{Data.number(@weight, 1)}</strong>
+          <strong class={["tabular-nums", @large? && "text-4xl"]}>{Data.number(@weight, 1)}</strong>
           <span class="text-[11px] opacity-60">kg</span>
         </div>
       </div>
-      <ul class="min-w-0 flex-1 space-y-2 text-xs">
+      <ul class={[
+        "space-y-2",
+        if(@large?, do: "w-full max-w-64 text-sm", else: "min-w-0 flex-1 text-xs")
+      ]}>
         <li :for={slice <- @slices} class="flex items-center gap-2">
           <span class="size-2.5 flex-none rounded-sm" style={"background: #{slice.color}"}></span>
           <span class="flex-1 opacity-60">{slice.name}</span>
-          <strong class="tabular-nums">{Data.number(slice.share, 1)} %</strong>
+          <strong class="whitespace-nowrap tabular-nums">{Data.number(slice.share, 1)} %</strong>
         </li>
       </ul>
     </div>
@@ -264,6 +369,26 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
     "#{Series.fixed(drawn)} #{Series.fixed(100 - drawn)}"
   end
 
+  attr :open?, :boolean, required: true
+
+  @doc "Abre e fecha o painel com todas as medidas."
+  def panel_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id="body-metrics-panel-open"
+      phx-click="toggle_panel"
+      aria-expanded={to_string(@open?)}
+      aria-label="Todas as medidas"
+      title="Todas as medidas"
+      class="flex size-11 flex-none items-center justify-center rounded-full border border-primary text-primary transition hover:bg-primary/10 aria-expanded:bg-primary aria-expanded:text-primary-content"
+    >
+      <.icon name="hero-list-bullet" class="size-5" />
+    </button>
+    """
+  end
+
+  attr :panel_open?, :boolean, required: true
   attr :masses, :map, required: true
   attr :selected, :map, required: true
   attr :unit, :string, required: true
@@ -291,7 +416,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
     >
       <h2 class="hidden font-bold md:col-start-1 md:row-start-1 md:block">Massas e peso</h2>
 
-      <div class="order-3 grid grid-cols-3 gap-2 md:order-none md:col-start-2 md:row-start-1 md:flex">
+      <div class="order-3 grid grid-cols-[1fr_1fr_1fr_auto] items-center gap-2 md:order-none md:col-start-2 md:row-start-1 md:flex">
         <.segmented
           id="body-metrics-view"
           label="Visualização"
@@ -319,6 +444,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
             %{id: "7", text: "7d", title: "Média de 7 dias"}
           ]}
         />
+        <.panel_button open?={@panel_open?} />
       </div>
 
       <div
@@ -655,14 +781,13 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
     >
       <h2 class="text-lg font-bold">Nenhuma medição ainda</h2>
       <p class="text-sm opacity-60">Importe um arquivo CSV ou conecte o openScale para começar.</p>
-      <button
-        type="button"
+      <.link
         id="body-metrics-empty-import"
-        phx-click="open_import"
-        class="min-h-11 w-full rounded-full bg-primary px-5 text-sm font-semibold text-primary-content transition hover:brightness-110"
+        navigate={~p"/settings?tab=health"}
+        class="flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-content transition hover:brightness-110"
       >
         Importar medições
-      </button>
+      </.link>
       <button
         type="button"
         id="body-metrics-openscale-open"

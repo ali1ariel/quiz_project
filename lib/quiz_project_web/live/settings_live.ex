@@ -8,9 +8,10 @@ defmodule QuizProjectWeb.SettingsLive do
   alias QuizProject.Priorities
   alias QuizProject.Routines
   alias QuizProject.Store
+  alias QuizProjectWeb.BodyMetricsLive.ImportModal
   alias QuizProjectWeb.WishStoreLive.Components, as: StoreComponents
 
-  @tabs ~w(profile security tokens calendar store routines)
+  @tabs ~w(profile security tokens calendar store routines health)
   @store_tabs ~w(gift_card products defaults)
 
   @impl true
@@ -99,6 +100,16 @@ defmodule QuizProjectWeb.SettingsLive do
             >
               <.icon name="hero-queue-list" class="size-5" />
               <span>Rotinas</span>
+            </button>
+            <button
+              id="settings-tab-health"
+              type="button"
+              phx-click="switch_tab"
+              phx-value-tab="health"
+              class={tab_class(@tab == "health")}
+            >
+              <.icon name="hero-heart" class="size-5" />
+              <span>Saúde</span>
             </button>
           </nav>
         </aside>
@@ -711,8 +722,51 @@ defmodule QuizProjectWeb.SettingsLive do
               </.form>
             </div>
           </section>
+
+          <section
+            :if={@tab == "health"}
+            id="health-settings"
+            class="rounded-3xl border border-base-300 bg-base-200 p-6 shadow-sm sm:p-8"
+          >
+            <div class="mb-7 flex items-start gap-4">
+              <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary">
+                <.icon name="hero-heart" class="size-6" />
+              </span>
+              <div>
+                <h2 class="text-xl font-bold">Medições do corpo</h2>
+                <p class="mt-1 text-sm leading-6 opacity-70">
+                  Importe o CSV exportado pelo openScale.
+                </p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-4">
+              <.link
+                navigate={~p"/body-metrics"}
+                class="text-sm font-semibold text-primary hover:underline"
+              >
+                Ver medições
+              </.link>
+              <button
+                id="body-metrics-import-open"
+                type="button"
+                phx-click="open_import"
+                class="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-primary-content transition hover:-translate-y-0.5 hover:shadow-lg"
+              >
+                <.icon name="hero-arrow-up-tray" class="size-4" /> Importar medições
+              </button>
+            </div>
+          </section>
         </div>
       </div>
+
+      <ImportModal.import_modal
+        :if={@import_open?}
+        upload={@uploads.csv}
+        file_name={@file_name}
+        preview={@preview}
+        error={@import_error}
+      />
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyToken">
         export default {
@@ -751,7 +805,8 @@ defmodule QuizProjectWeb.SettingsLive do
      |> assign(:store_tab, store_tab_from_params(params))
      |> stream(:api_tokens, tokens, dom_id: &"api-token-#{&1.id}")
      |> stream(:store_products, Store.list_products(user), dom_id: &"store-product-#{&1.id}")
-     |> stream(:routines, Routines.list_routines(user), dom_id: &"routine-#{&1.id}")}
+     |> stream(:routines, Routines.list_routines(user), dom_id: &"routine-#{&1.id}")
+     |> ImportModal.setup()}
   end
 
   @impl true
