@@ -118,11 +118,20 @@ defmodule QuizProjectWeb.Router do
     delete "/body-metrics/:id", BodyMetricsController, :delete
     post "/body-metrics/openscale", OpenScaleController, :webhook
 
+    get "/health/records", HealthRecordController, :index
+
     post "/products", ProductController, :create
 
     get "/plans", PlanController, :index
     post "/plans/import", PlanController, :import
     get "/plans/:id/export", PlanController, :export
+  end
+
+  # Fora de `/api/v1`: é o caminho fixo no app Quizzes Health.
+  scope "/api", QuizProjectWeb.Api do
+    pipe_through [:api, :api_authenticated]
+
+    post "/health/ingest", HealthIngestController, :create
   end
 
   scope "/api", QuizProjectWeb do

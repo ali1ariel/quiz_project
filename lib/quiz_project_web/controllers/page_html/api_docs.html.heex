@@ -1687,6 +1687,37 @@
                 à URL.
               </p>
             </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-post-health-ingest"
+              method="POST"
+              path="/api/health/ingest"
+              scope="body_metrics:write"
+              response="200 · accepted, removed"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Ingestão do app Android Quizzes Health: sono, exercícios, frequência cardíaca,
+                Energy Score e temperatura da pele. No app, informe o endereço deste servidor e o
+                token. O corpo vai com <code>Content-Encoding: gzip</code>, e reenviar o mesmo
+                registro (<code>type</code> e <code>uid</code>) o atualiza.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-get-health-records"
+              method="GET"
+              path="/api/v1/health/records"
+              scope="body_metrics:read"
+              response="200 · data, total, next_offset"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Os registros recebidos do app. Filtra por <code>type</code>, <code>from</code>
+                e <code>to</code>, e pagina com <code>limit</code>
+                e <code>offset</code>. No MCP, <code>list_health_records</code>
+                resume as séries e <code>get_health_record</code>
+                traz um registro completo.
+              </p>
+            </.api_endpoint>
           </div>
 
           <.api_fields
@@ -1971,10 +2002,13 @@
               Exemplo: <code phx-no-curly-interpolation>{"name": "import_plan", "arguments": {"data": {"format": "quiz_project.plan", "version": 1, …}}}</code>.
             </:field>
             <:field name="update_plan" type="só MCP" presence="plans:write">
-              Edita um plano (<code>plan_id</code> e o que mudar: <code>name</code>, <code>description</code>, <code>tree</code>, <code>sounds</code>).
+              Edita um plano (<code>plan_id</code>
+              e o que mudar: <code>name</code>, <code>description</code>, <code>tree</code>, <code>sounds</code>).
             </:field>
             <:field name="set_plan_archived" type="só MCP" presence="plans:write">
-              Arquiva ou desarquiva (<code>plan_id</code>, <code>archived</code>). Os arquivados saem em <code>list_plans</code> com <code>archived: true</code>.
+              Arquiva ou desarquiva (<code>plan_id</code>, <code>archived</code>). Os arquivados saem em
+              <code>list_plans</code>
+              com <code>archived: true</code>.
             </:field>
             <:field name="list_plan_sessions" type="só MCP" presence="token válido">
               Execuções de um plano, com horários e desfecho.

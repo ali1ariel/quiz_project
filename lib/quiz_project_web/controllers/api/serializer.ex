@@ -71,6 +71,19 @@ defmodule QuizProjectWeb.Api.Serializer do
     }
   end
 
+  # Mesmas chaves que o app envia em `/api/health/ingest`.
+  def health_record(record) do
+    %{
+      id: record.id,
+      type: record.type,
+      uid: record.uid,
+      start: datetime(record.start_at),
+      end: datetime(record.end_at),
+      offset: record.offset,
+      data: record.data
+    }
+  end
+
   # Os derivados vêm calculados: o que a balança não envia é estimado aqui.
   def body_measurement(measurement) do
     alias QuizProject.BodyMetrics.{Analysis, Measurement, Series}

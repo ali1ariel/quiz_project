@@ -6,12 +6,14 @@ defmodule QuizProject.BodyMetrics do
   require Ash.Query
 
   alias QuizProject.BodyMetrics.Csv
+  alias QuizProject.BodyMetrics.HealthRecord
   alias QuizProject.BodyMetrics.Measurement
 
   @percentages ~w(body_fat water muscle protein subcutaneous_fat)a
 
   resources do
     resource Measurement
+    resource HealthRecord
   end
 
   @doc """
@@ -43,6 +45,72 @@ defmodule QuizProject.BodyMetrics do
 
   # Meia-noite de Brasília (UTC-3 fixo, ver `QuizProject.Priorities.Clock`).
   defp start_of_day(date), do: DateTime.new!(date, ~T[03:00:00])
+
+  @doc """
+  Registros do Samsung Health do usuário e o total que o filtro alcança. `:type`,
+  `:from` e `:to` (dias de Brasília, pelo início do registro) filtram; `:order`
+  (`:asc` ou `:desc`), `:limit` e `:offset` paginam.
+  """
+  def list_health_records(user, opts \\ []) do
+    query =
+      HealthRecord
+      |> Ash.Query.filter(user_id == ^user.id)
+      |> of_type(opts[:type])
+      |> starting_from(opts[:from])
+      |> starting_until(opts[:to])
+
+    records =
+      query
+      |> Ash.Query.sort(start_at: opts[:order] || :asc, id: :asc)
+      |> Ash.Query.limit(opts[:limit])
+      |> Ash.Query.offset(opts[:offset] || 0)
+      |> Ash.read!(authorize?: false)
+
+    {records, Ash.count!(query, authorize?: false)}
+  end
+
+  def get_health_record(user, id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %HealthRecord{} = record <-
+           HealthRecord
+           |> Ash.Query.filter(id == ^id and user_id == ^user.id)
+           |> Ash.read_one!(authorize?: false) do
+      {:ok, record}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp of_type(query, nil), do: query
+  defp of_type(query, type), do: Ash.Query.filter(query, type == ^type)
+
+  # O Energy Score vem carimbado à meia-noite UTC do dia que descreve.
+  defp starting_from(query, nil), do: query
+
+  defp starting_from(query, date) do
+    local = start_of_day(date)
+    utc = DateTime.new!(date, ~T[00:00:00])
+
+    Ash.Query.filter(
+      query,
+      (type != "energy_score" and start_at >= ^local) or
+        (type == "energy_score" and start_at >= ^utc)
+    )
+  end
+
+  defp starting_until(query, nil), do: query
+
+  defp starting_until(query, date) do
+    next = Date.add(date, 1)
+    local = start_of_day(next)
+    utc = DateTime.new!(next, ~T[00:00:00])
+
+    Ash.Query.filter(
+      query,
+      (type != "energy_score" and start_at < ^local) or
+        (type == "energy_score" and start_at < ^utc)
+    )
+  end
 
   @doc "Os valores de métrica presentes em `params` (chaves texto); `nil` fica, para apagar."
   def values_from_params(params) do

@@ -233,6 +233,34 @@ defmodule QuizProjectWeb.Api.OpenApiController do
           }
         }
       },
+      "/health/records" => %{
+        get: %{
+          operationId: "listHealthRecords",
+          summary: "Lista os registros do Samsung Health",
+          description:
+            "Do mais antigo para o mais novo, com as séries completas. next_offset nulo é " <>
+              "o fim. Requer body_metrics:read.",
+          parameters: [
+            %{
+              name: "type",
+              in: "query",
+              schema: %{type: "string", enum: QuizProject.BodyMetrics.HealthRecord.types()}
+            },
+            %{name: "from", in: "query", schema: %{type: "string", format: "date"}},
+            %{name: "to", in: "query", schema: %{type: "string", format: "date"}},
+            %{
+              name: "limit",
+              in: "query",
+              schema: %{type: "integer", default: 200, maximum: 1000}
+            },
+            %{name: "offset", in: "query", schema: %{type: "integer", default: 0}}
+          ],
+          responses: %{
+            "200" => %{description: "Registros, total e next_offset"},
+            "422" => error_response("Parâmetros inválidos")
+          }
+        }
+      },
       "/body-metrics" => %{
         get: %{
           operationId: "listBodyMeasurements",

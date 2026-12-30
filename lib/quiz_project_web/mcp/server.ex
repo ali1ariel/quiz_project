@@ -40,6 +40,8 @@ defmodule QuizProjectWeb.Mcp.Server do
   update_body_measurement, delete_body_measurement (apaga de vez: confirme antes) e \
   import_body_measurements (CSV do openScale). "better"/"worse" seguem uma convenção geral \
   (better_when), não são avaliação médica.
+  - Saúde (dados do relógio): list_health_records traz sono, exercícios, frequência cardíaca, \
+  Energy Score e temperatura da pele; get_health_record traz um registro com as leituras completas.
 
   Leituras não pedem escopo, exceto as de Saúde (body_metrics:read); escritas pedem (quizzes:write, plans:write, routines:write, \
   priorities:write, store:write, body_metrics:write).
