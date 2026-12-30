@@ -66,14 +66,12 @@ jobs:
       # (max_path_length_reached), então o binário é baixado com curl e o
       # `tailwind.install --if-missing` o encontra pronto.
       - name: Download Tailwind
-        env:
-          MIX_ENV: prod
         run: |
-          read -r bin version < <(mix run --no-start -e 'IO.puts("#{Tailwind.bin_path()} #{Tailwind.configured_version()}")' | tail -n 1)
-          mkdir -p "$(dirname "$bin")"
-          curl -fsSL --retry 3 -o "$bin" \
+          version=$(grep -A2 '^config :tailwind' config/config.exs | grep -oP 'version: "\K[^"]+')
+          mkdir -p _build
+          curl -fsSL --retry 3 -o "_build/tailwind-linux-x64-${version}" \
             "https://github.com/tailwindlabs/tailwindcss/releases/download/v${version}/tailwindcss-linux-x64"
-          chmod +x "$bin"
+          chmod +x "_build/tailwind-linux-x64-${version}"
 
       - name: Create Production Release
         env:
