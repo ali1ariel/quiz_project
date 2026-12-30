@@ -15,6 +15,7 @@ defmodule QuizProjectWeb.Mcp.Tools do
   alias QuizProjectWeb.Api.{Params, Serializer}
 
   alias QuizProjectWeb.Mcp.{
+    BodyTools,
     DayTools,
     HabitTools,
     PlanTools,
@@ -23,7 +24,15 @@ defmodule QuizProjectWeb.Mcp.Tools do
     StudyTools
   }
 
-  @extensions [RoutineTools, PriorityTools, DayTools, HabitTools, PlanTools, StudyTools]
+  @extensions [
+    RoutineTools,
+    PriorityTools,
+    DayTools,
+    HabitTools,
+    PlanTools,
+    StudyTools,
+    BodyTools
+  ]
 
   @write_scope "quizzes:write"
   @publish_scope "quizzes:publish"

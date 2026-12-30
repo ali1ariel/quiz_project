@@ -233,6 +233,73 @@ defmodule QuizProjectWeb.Api.OpenApiController do
           }
         }
       },
+      "/body-metrics" => %{
+        get: %{
+          operationId: "listBodyMeasurements",
+          summary: "Lista as medições corporais da conta",
+          description:
+            "Da mais antiga para a mais nova. Peso e massas em kg, percentuais em %, TMB em " <>
+              "kcal. Massas derivadas e a gordura subcutânea que a balança não envia vêm " <>
+              "calculadas; as demais métricas ausentes vêm nulas. Requer body_metrics:read.",
+          parameters: [
+            %{name: "from", in: "query", schema: %{type: "string", format: "date"}},
+            %{name: "to", in: "query", schema: %{type: "string", format: "date"}}
+          ],
+          responses: %{
+            "200" => data_response("Medições", array_of("BodyMeasurement")),
+            "422" => error_response("Data inválida")
+          }
+        },
+        post: %{
+          operationId: "createBodyMeasurement",
+          summary: "Registra uma medição",
+          description:
+            "Exige weight e ao menos um dado de composição; só cabe uma por minuto. " <>
+              "measured_at sem fuso é horário de Brasília e, ausente, vale agora. " <>
+              "Requer body_metrics:write.",
+          requestBody: json_body("BodyMeasurementInput", required: true),
+          responses: %{
+            "201" => data_response("Medição criada", ref("BodyMeasurement")),
+            "422" => error_response("Dados inválidos")
+          }
+        }
+      },
+      "/body-metrics/{id}" => %{
+        get: %{
+          operationId: "getBodyMeasurement",
+          summary: "Busca uma medição",
+          description: "Requer body_metrics:read.",
+          parameters: [id_param("ID da medição")],
+          responses: %{
+            "200" => data_response("Medição", ref("BodyMeasurement")),
+            "404" => error_response("Medição não encontrada")
+          }
+        },
+        patch: %{
+          operationId: "updateBodyMeasurement",
+          summary: "Corrige os valores de uma medição",
+          description:
+            "Só os campos enviados mudam, e null apaga o campo. A data não muda. " <>
+              "Requer body_metrics:write.",
+          parameters: [id_param("ID da medição")],
+          requestBody: json_body("BodyMeasurementInput", required: true),
+          responses: %{
+            "200" => data_response("Medição atualizada", ref("BodyMeasurement")),
+            "404" => error_response("Medição não encontrada"),
+            "422" => error_response("Dados inválidos")
+          }
+        },
+        delete: %{
+          operationId: "deleteBodyMeasurement",
+          summary: "Apaga uma medição",
+          description: "Não há como desfazer. Requer body_metrics:write.",
+          parameters: [id_param("ID da medição")],
+          responses: %{
+            "204" => %{description: "Medição apagada"},
+            "404" => error_response("Medição não encontrada")
+          }
+        }
+      },
       "/metrics" => %{
         get: %{
           operationId: "getMetrics",
@@ -279,6 +346,36 @@ defmodule QuizProjectWeb.Api.OpenApiController do
 
   defp schemas do
     %{
+      "BodyMeasurement" => %{
+        type: "object",
+        properties:
+          Map.merge(
+            Map.new(
+              QuizProject.BodyMetrics.Measurement.metrics(),
+              &{&1, %{type: ["number", "null"]}}
+            ),
+            %{
+              id: %{type: "string"},
+              measured_at: %{type: "string", format: "date-time"},
+              date: %{type: "string", format: "date", description: "Dia em Brasília"},
+              source: %{type: ["string", "null"]},
+              fat_mass: %{type: ["number", "null"], description: "Calculada, em kg"},
+              subcutaneous_mass: %{type: ["number", "null"], description: "Calculada, em kg"},
+              subcutaneous_estimated: %{type: "boolean"}
+            }
+          )
+      },
+      "BodyMeasurementInput" => %{
+        type: "object",
+        properties:
+          Map.merge(
+            Map.new(
+              QuizProject.BodyMetrics.Measurement.metrics(),
+              &{&1, %{type: ["number", "null"], minimum: 0}}
+            ),
+            %{measured_at: %{type: "string", format: "date-time", description: "Só na criação"}}
+          )
+      },
       "Quiz" => %{
         type: "object",
         properties: %{

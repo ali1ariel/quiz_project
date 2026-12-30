@@ -134,6 +134,13 @@
         <:field name="study:write" type="scope" presence="Escrita">
           Importa bundles de materiais de Conteúdos (leitura/EPUB).
         </:field>
+        <:field name="body_metrics:read" type="scope" presence="Leitura">
+          Consulta e analisa as medições da aba Saúde.
+        </:field>
+        <:field name="body_metrics:write" type="scope" presence="Escrita">
+          Registra, corrige, apaga e importa medições da aba Saúde, e recebe o webhook do
+          openScale. Tokens e conexões OAuth anteriores a este escopo precisam ser refeitos.
+        </:field>
         <:field name="store:write" type="scope" presence="Escrita">
           Cadastra produtos na Wish Store.
         </:field>
@@ -514,6 +521,7 @@
         <input type="radio" name="ref-tabs" id="ref-tab-quizzes" class="hidden" checked />
         <input type="radio" name="ref-tabs" id="ref-tab-store" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-metrics" class="hidden" />
+        <input type="radio" name="ref-tabs" id="ref-tab-body-metrics" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-plans" class="hidden" />
         <input type="radio" name="ref-tabs" id="ref-tab-study" class="hidden" />
 
@@ -535,6 +543,12 @@
             class="cursor-pointer rounded-full border border-base-300 bg-base-100 px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:border-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:bg-primary group-has-[#ref-tab-metrics:checked]/ref-tabs:text-primary-content"
           >
             Métricas
+          </label>
+          <label
+            for="ref-tab-body-metrics"
+            class="cursor-pointer rounded-full border border-base-300 bg-base-100 px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary group-has-[#ref-tab-body-metrics:checked]/ref-tabs:border-primary group-has-[#ref-tab-body-metrics:checked]/ref-tabs:bg-primary group-has-[#ref-tab-body-metrics:checked]/ref-tabs:text-primary-content"
+          >
+            Saúde
           </label>
           <label
             for="ref-tab-plans"
@@ -1491,6 +1505,256 @@
               Métricas agregadas de Prioridades, Kanban e Wish Store.
             </:field>
           </.api_fields>
+        </div>
+
+        <div
+          id="ref-panel-body-metrics"
+          data-ref-panel="ref-tab-body-metrics"
+          class="hidden space-y-6 group-has-[#ref-tab-body-metrics:checked]/ref-tabs:block"
+        >
+          <div class="space-y-3">
+            <h3 class="text-xl font-bold">Modelo retornado</h3>
+            <.api_fields title="BodyMeasurement">
+              <:field name="id" type="UUID" presence="Sempre">
+                Identificador da medição.
+              </:field>
+              <:field name="measured_at" type="datetime" presence="Sempre">
+                Momento da pesagem em UTC, truncado no minuto.
+              </:field>
+              <:field name="date" type="date" presence="Sempre">
+                Dia da pesagem em Brasília.
+              </:field>
+              <:field name="source" type="string | null" presence="Sempre">
+                Origem: <code>openScale</code>, <code>API</code>, <code>MCP</code>
+                ou a do CSV importado.
+              </:field>
+              <:field name="weight" type="number" presence="Sempre">
+                Peso em kg.
+              </:field>
+              <:field
+                name="body_fat, water, muscle, protein"
+                type="number | null"
+                presence="Sempre"
+              >
+                Percentuais do peso.
+              </:field>
+              <:field name="subcutaneous_fat" type="number | null" presence="Sempre">
+                Percentual; calculado da gordura corporal quando a balança não envia.
+              </:field>
+              <:field name="subcutaneous_estimated" type="boolean" presence="Sempre">
+                Se o <code>subcutaneous_fat</code> acima foi calculado.
+              </:field>
+              <:field name="fat_mass, subcutaneous_mass" type="number | null" presence="Sempre">
+                Massas em kg, calculadas do peso e dos percentuais.
+              </:field>
+              <:field name="muscle_mass" type="number | null" presence="Sempre">
+                Massa em kg; calculada quando não foi registrada.
+              </:field>
+              <:field name="bone" type="number | null" presence="Sempre">
+                Massa óssea em kg.
+              </:field>
+              <:field name="bmi, visceral_fat" type="number | null" presence="Sempre">
+                IMC e índice de gordura visceral.
+              </:field>
+              <:field name="bmr" type="number | null" presence="Sempre">
+                Taxa metabólica basal em kcal.
+              </:field>
+              <:field name="metabolic_age" type="number | null" presence="Sempre">
+                Idade metabólica em anos.
+              </:field>
+            </.api_fields>
+
+            <h3 class="text-lg font-bold">Saúde</h3>
+
+            <.api_endpoint
+              id="endpoint-get-body-metrics"
+              method="GET"
+              path="/api/v1/body-metrics"
+              scope="body_metrics:read"
+              response="200 · medições"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Medições corporais da conta, da mais antiga para a mais nova. A API só lê e grava
+                as medições; resumo, tendência, comparação entre períodos e importação de CSV
+                ficam no MCP.
+              </p>
+              <.api_fields title="Query params">
+                <:field name="from" type="date" presence="Opcional">
+                  Primeiro dia (AAAA-MM-DD), no horário de Brasília.
+                </:field>
+                <:field name="to" type="date" presence="Opcional">
+                  Último dia (AAAA-MM-DD), incluído no intervalo.
+                </:field>
+              </.api_fields>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-post-body-metrics"
+              method="POST"
+              path="/api/v1/body-metrics"
+              scope="body_metrics:write"
+              response="201 · medição"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Registra uma medição lançada fora da balança. Só cabe uma por minuto; repetir o
+                minuto responde <code>422</code>.
+              </p>
+              <.api_fields title="Body JSON">
+                <:field name="weight" type="number > 0" presence="Obrigatório">
+                  Peso em kg.
+                </:field>
+                <:field
+                  name="body_fat, water, muscle, protein, bone, muscle_mass, visceral_fat"
+                  type="number >= 0"
+                  presence="Ao menos um"
+                >
+                  Composição: sem nenhum destes a medição é recusada. Percentuais vão até 100.
+                </:field>
+                <:field
+                  name="subcutaneous_fat, bmi, bmr, metabolic_age"
+                  type="number >= 0"
+                  presence="Opcional"
+                >
+                  Demais métricas, nas unidades do modelo.
+                </:field>
+                <:field name="measured_at" type="datetime" presence="Opcional · padrão agora">
+                  ISO 8601. Sem fuso, é horário de Brasília.
+                </:field>
+              </.api_fields>
+              <div class="overflow-hidden rounded-2xl border border-base-300 bg-neutral text-neutral-content">
+                <div class="flex items-center justify-between border-b border-white/10 px-5 py-3 text-xs opacity-70">
+                  <span>Exemplo</span><span>POST /api/v1/body-metrics</span>
+                </div>
+                <pre class="overflow-x-auto p-5 text-sm leading-6"><code phx-no-curly-interpolation>curl -X POST <%= url(~p"/api/v1/body-metrics") %> \
+  -H 'Authorization: Bearer quiz_SEU_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{"measured_at": "2026-03-01T08:30", "weight": 75.2, "body_fat": 26.4}'</code></pre>
+              </div>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-get-body-metric"
+              method="GET"
+              path="/api/v1/body-metrics/:id"
+              scope="body_metrics:read"
+              response="200 · medição"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Uma medição pelo <code>id</code>.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-patch-body-metric"
+              method="PATCH"
+              path="/api/v1/body-metrics/:id"
+              scope="body_metrics:write"
+              response="200 · medição"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Muda só os campos enviados; <code>null</code> apaga o campo. A data não muda, e o
+                resultado precisa continuar com peso e composição. Nas medições do openScale, um
+                novo envio do aparelho substitui a correção.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-delete-body-metric"
+              method="DELETE"
+              path="/api/v1/body-metrics/:id"
+              scope="body_metrics:write"
+              response="204"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Apaga a medição, sem como desfazer.
+              </p>
+            </.api_endpoint>
+
+            <.api_endpoint
+              id="endpoint-post-openscale"
+              method="POST"
+              path="/api/v1/body-metrics/openscale"
+              scope="body_metrics:write"
+              response="200 · processed"
+            >
+              <p class="text-sm leading-6 opacity-75">
+                Webhook do openScale-sync. No app, informe esta URL e, em Authorization,
+                <code>Bearer seu_token</code>
+                completo. Aceita os eventos <code>test</code>, <code>insert</code>, <code>update</code>,
+                <code>delete</code>
+                e <code>clear</code>. Medições importadas por CSV nunca são apagadas por aqui. Com mais
+                de um perfil no openScale, acrescente <code>?openscale_user=ID</code>
+                à URL.
+              </p>
+            </.api_endpoint>
+          </div>
+
+          <.api_fields
+            id="body-metrics-mcp-tools"
+            title="Ferramentas MCP equivalentes"
+            name_label="Ferramenta"
+            type_label="Endpoint REST"
+            presence_label="Escopo"
+          >
+            <:field
+              name="list_body_measurements"
+              type="GET /body-metrics"
+              presence="body_metrics:read"
+            >
+              Lista as medições, com massas derivadas. Aceita <code>from</code>, <code>to</code>,
+              <code>order</code>
+              e <code>limit</code>.
+            </:field>
+            <:field
+              name="get_body_measurement"
+              type="GET /body-metrics/:id"
+              presence="body_metrics:read"
+            >
+              Uma medição (<code>measurement_id</code>) e a diferença para a anterior.
+            </:field>
+            <:field
+              name="create_body_measurement"
+              type="POST /body-metrics"
+              presence="body_metrics:write"
+            >
+              Registra uma medição, com os mesmos campos e regras do endpoint.
+            </:field>
+            <:field
+              name="update_body_measurement"
+              type="PATCH /body-metrics/:id"
+              presence="body_metrics:write"
+            >
+              Corrige os campos enviados (<code>measurement_id</code>).
+            </:field>
+            <:field
+              name="delete_body_measurement"
+              type="DELETE /body-metrics/:id"
+              presence="body_metrics:write"
+            >
+              Apaga de vez (<code>measurement_id</code>).
+            </:field>
+            <:field name="get_body_summary" type="só MCP" presence="body_metrics:read">
+              Por métrica: primeiro, último, variação total e por semana, mínimo, máximo, média e se melhorou; e as pausas sem pesagem. Aceita <code>from</code>,
+              <code>to</code>
+              e <code>metrics</code>.
+            </:field>
+            <:field name="get_body_trend" type="só MCP" presence="body_metrics:read">
+              Série por medição, dia, semana (padrão) ou mês (<code>group_by</code>);
+              <code>average_7d</code>
+              suaviza a série por medição.
+            </:field>
+            <:field name="compare_body_periods" type="só MCP" presence="body_metrics:read">
+              Médias de dois intervalos (<code>before_from</code>, <code>before_to</code>, <code>after_from</code>, <code>after_to</code>).
+            </:field>
+            <:field name="import_body_measurements" type="só MCP" presence="body_metrics:write">
+              Importa um CSV do openScale (<code>csv</code>); <code>dry_run</code>
+              só mostra o que entraria.
+            </:field>
+          </.api_fields>
+          <p class="text-sm leading-6 opacity-75">
+            Melhora e piora seguem uma convenção geral: músculo, osso, água, proteína e TMB
+            melhoram subindo; as demais, caindo. Não é avaliação médica.
+          </p>
         </div>
 
         <div

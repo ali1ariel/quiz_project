@@ -40,7 +40,7 @@ defmodule QuizProjectWeb.Layouts do
   attr :active_nav, :atom,
     default: nil,
     doc:
-      "destino principal ativo: :quizzes, :contents, :priorities, :kanban, :adaptive_study, :wish_store, :plans ou :account"
+      "destino principal ativo: :quizzes, :contents, :priorities, :kanban, :adaptive_study, :wish_store, :plans, :body_metrics ou :account"
 
   attr :attempt_started_at, :any,
     default: nil,
@@ -148,6 +148,15 @@ defmodule QuizProjectWeb.Layouts do
             active?={@active_nav == :plans}
             title_active="Voltar para Cronômetros"
             title_inactive="Planos de cronômetros e cronômetro simples"
+          />
+          <.nav_item
+            id="desktop-nav-body-metrics"
+            navigate={~p"/body-metrics"}
+            icon="hero-heart"
+            label="Saúde"
+            active?={@active_nav == :body_metrics}
+            title_active="Voltar para Saúde"
+            title_inactive="Medições do corpo e sua evolução"
           />
         </nav>
         <div class="flex-1"></div>
@@ -395,7 +404,14 @@ defmodule QuizProjectWeb.Layouts do
                   label="Cronômetros"
                   sub="Planos e cronômetro simples"
                   active?={@active_nav == :plans}
-                  class="col-span-2"
+                />
+                <.mobile_tile
+                  id="mobile-nav-body-metrics"
+                  navigate={~p"/body-metrics"}
+                  icon="hero-heart"
+                  label="Saúde"
+                  sub="Medições do corpo"
+                  active?={@active_nav == :body_metrics}
                 />
               </nav>
             <% else %>

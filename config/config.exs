@@ -63,7 +63,8 @@ config :quiz_project,
     QuizProject.Store,
     QuizProject.Clocks,
     QuizProject.Plans,
-    QuizProject.Routines
+    QuizProject.Routines,
+    QuizProject.BodyMetrics
   ],
   generators: [timestamp_type: :utc_datetime]
 

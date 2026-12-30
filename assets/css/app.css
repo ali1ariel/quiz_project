@@ -1156,3 +1156,22 @@ h1, h2, h3 {
 @media (prefers-reduced-motion: reduce) {
   .qscrim, .qdialog, .qdrawer { animation: none; }
 }
+
+/* Cores das séries da aba Saúde. */
+.body-metrics {
+  --bm-muscle: #1f6fc4;
+  --bm-bone: #667000;
+  --bm-fat: #c2500a;
+  --bm-weight: var(--color-base-content);
+}
+
+[data-theme="dark"] .body-metrics {
+  --bm-muscle: #6fb1ff;
+  --bm-bone: #c3cf4a;
+  --bm-fat: #ff9a52;
+}
+
+/* No escuro, o botão escolhido precisa clarear em relação ao trilho. */
+[data-theme="dark"] .body-metrics .bm-seg [aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-base-content) 18%, var(--color-base-300));
+}
