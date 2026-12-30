@@ -18,6 +18,7 @@ defmodule QuizProjectWeb.Mcp.Tools do
     BodyTools,
     DayTools,
     HabitTools,
+    HealthTools,
     PlanTools,
     PriorityTools,
     RoutineTools,
@@ -31,7 +32,8 @@ defmodule QuizProjectWeb.Mcp.Tools do
     HabitTools,
     PlanTools,
     StudyTools,
-    BodyTools
+    BodyTools,
+    HealthTools
   ]
 
   @write_scope "quizzes:write"

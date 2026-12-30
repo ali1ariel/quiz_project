@@ -52,6 +52,7 @@ defmodule QuizProjectWeb.Endpoint do
   plug Plug.Parsers,
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
+    body_reader: {QuizProjectWeb.GzipBodyReader, :read_body, []},
     length: 150_000_000,
     json_decoder: Phoenix.json_library()
 
