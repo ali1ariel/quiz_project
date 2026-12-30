@@ -151,7 +151,7 @@ defmodule QuizProjectWeb.Layouts do
           />
           <.nav_item
             id="desktop-nav-body-metrics"
-            navigate={~p"/body-metrics"}
+            navigate={~p"/body-metrics/day"}
             icon="hero-heart"
             label="Saúde"
             active?={@active_nav == :body_metrics}
@@ -407,7 +407,7 @@ defmodule QuizProjectWeb.Layouts do
                 />
                 <.mobile_tile
                   id="mobile-nav-body-metrics"
-                  navigate={~p"/body-metrics"}
+                  navigate={~p"/body-metrics/day"}
                   icon="hero-heart"
                   label="Saúde"
                   sub="Medições do corpo"

@@ -1,6 +1,73 @@
 defmodule QuizProjectWeb.BodyMetricsLive.ImportModal do
-  @moduledoc "Modal de importação de CSV: escolher o arquivo, conferir a prévia e gravar."
+  @moduledoc """
+  Importação de CSV: o modal (escolher o arquivo, conferir a prévia, gravar) e
+  os eventos dele, ligados à tela que o usa por `setup/1`.
+  """
   use QuizProjectWeb, :html
+
+  alias QuizProject.BodyMetrics
+
+  import Phoenix.LiveView
+
+  @doc "Prepara o upload e os eventos do modal no `mount` da tela."
+  def setup(socket) do
+    socket
+    |> reset_import(false)
+    |> allow_upload(:csv,
+      accept: ~w(.csv),
+      max_entries: 1,
+      max_file_size: 2_000_000,
+      auto_upload: true,
+      progress: &handle_progress/3
+    )
+    |> attach_hook(:csv_import, :handle_event, &handle_import_event/3)
+  end
+
+  defp handle_import_event("open_import", _params, socket),
+    do: {:halt, reset_import(socket, true)}
+
+  defp handle_import_event("close_import", _params, socket) do
+    socket =
+      Enum.reduce(socket.assigns.uploads.csv.entries, socket, &cancel_upload(&2, :csv, &1.ref))
+
+    {:halt, reset_import(socket, false)}
+  end
+
+  defp handle_import_event("validate_import", _params, socket), do: {:halt, socket}
+
+  defp handle_import_event("import", _params, %{assigns: %{preview: %{} = preview}} = socket) do
+    case BodyMetrics.import_measurements(socket.assigns.current_user, preview) do
+      {:ok, count} ->
+        {:halt, socket |> reset_import(false) |> put_flash(:info, imported_message(count))}
+
+      {:error, _} ->
+        {:halt, assign(socket, import_error: "Não foi possível gravar as medições.")}
+    end
+  end
+
+  defp handle_import_event("import", _params, socket), do: {:halt, socket}
+  defp handle_import_event(_event, _params, socket), do: {:cont, socket}
+
+  defp handle_progress(:csv, %{done?: true} = entry, socket) do
+    content =
+      consume_uploaded_entry(socket, entry, fn %{path: path} -> {:ok, File.read!(path)} end)
+
+    socket = assign(socket, file_name: entry.client_name)
+
+    case BodyMetrics.preview_import(socket.assigns.current_user, content) do
+      {:ok, preview} -> {:noreply, assign(socket, preview: preview, import_error: nil)}
+      {:error, message} -> {:noreply, assign(socket, preview: nil, import_error: message)}
+    end
+  end
+
+  defp handle_progress(:csv, _entry, socket), do: {:noreply, socket}
+
+  defp reset_import(socket, open?) do
+    assign(socket, import_open?: open?, file_name: nil, preview: nil, import_error: nil)
+  end
+
+  defp imported_message(1), do: "1 medição importada."
+  defp imported_message(count), do: "#{count} medições importadas."
 
   attr :upload, :any, required: true
   attr :file_name, :string, default: nil

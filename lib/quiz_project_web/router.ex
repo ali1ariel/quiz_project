@@ -235,6 +235,9 @@ defmodule QuizProjectWeb.Router do
       live "/plans/:id/history/:session_id", PlansLive.ExecutionShow
 
       live "/body-metrics", BodyMetricsLive.Index
+      live "/body-metrics/day", BodyMetricsLive.Day, :summary
+      live "/body-metrics/sleep", BodyMetricsLive.Day, :sleep
+      live "/body-metrics/activity", BodyMetricsLive.Day, :activity
     end
   end
 
