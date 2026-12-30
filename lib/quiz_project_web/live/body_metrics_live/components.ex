@@ -78,6 +78,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
 
   attr :selected, :map, required: true
   attr :since, :string, default: nil
+  attr :dated?, :boolean, default: true, doc: "se a data de comparação aparece"
 
   @doc "Os quatro números principais: cartões no desktop."
   def tiles(assigns) do
@@ -97,7 +98,8 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
           :if={@selected[key].start && @since}
           class={["text-xs font-semibold", toned(tone(@selected, key, decimals)) || "opacity-60"]}
         >
-          {variation(@selected[key], unit, decimals)} desde {@since}
+          {variation(@selected[key], unit, decimals)}
+          <span :if={@dated?}>desde {@since}</span>
         </p>
       </section>
     </div>
@@ -106,6 +108,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
 
   attr :selected, :map, required: true
   attr :since, :string, default: nil
+  attr :dated?, :boolean, default: true, doc: "se a data de comparação aparece"
   attr :count, :integer, required: true
   attr :range, :string, default: nil
 
@@ -119,7 +122,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
         <span class="opacity-60">{Data.count_label(@count)} · </span>
         <.range_button id="body-metrics-range-mobile" range={@range} />
       </p>
-      <p :if={!@range && @since} class="pb-1 text-right text-xs opacity-60">
+      <p :if={!@range && @since && @dated?} class="pb-1 text-right text-xs opacity-60">
         variação desde {@since}
       </p>
       <div
@@ -194,6 +197,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
   attr :slices, :list, required: true
   attr :date, :string, required: true
   attr :since, :string, default: nil
+  attr :dated?, :boolean, default: true, doc: "se a data de comparação aparece"
   attr :range, :string, default: nil
 
   @doc "Painel \"Todas as medidas\": lateral no desktop largo, sobe de baixo nos demais."
@@ -225,7 +229,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
         <p class="pb-2 text-xs opacity-60">
           {@date}
           <span :if={@range}> · <strong>{@range}</strong></span>
-          <span :if={!@range && @since}> · variação desde {@since}</span>
+          <span :if={!@range && @since && @dated?}> · variação desde {@since}</span>
         </p>
 
         <.donut :if={@slices != []} slices={@slices} weight={@selected.weight.value} />
@@ -239,6 +243,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
   attr :selected, :map, required: true
   attr :slices, :list, required: true
   attr :since, :string, default: nil
+  attr :dated?, :boolean, default: true, doc: "se a data de comparação aparece"
   attr :note, :string, default: nil, doc: "massa da gordura subcutânea"
   attr :time, :string, required: true, doc: "horário da medição"
 
@@ -255,7 +260,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Components do
             · {@time}
           </span>
         </h2>
-        <p :if={@since} class="text-xs opacity-60">variação desde {@since}</p>
+        <p :if={@since && @dated?} class="text-xs opacity-60">variação desde {@since}</p>
       </div>
       <div class="gap-8 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)]">
         <div :if={@slices != []} class="flex items-center justify-center pb-6 lg:pb-0">

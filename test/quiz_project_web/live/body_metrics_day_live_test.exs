@@ -206,6 +206,7 @@ defmodule QuizProjectWeb.BodyMetricsDayLiveTest do
     from = Date.to_iso8601(Date.add(today, -40))
     to = Date.to_iso8601(Date.add(today, -30))
 
+    view |> element("#body-metrics-fav-dates") |> render_click()
     view |> form("#body-metrics-range", %{from: to, to: from}) |> render_submit()
     assert_patch(view, ~p"/body-metrics/day?#{[period: "custom", from: from, to: to]}")
     assert has_element?(view, "#health-empty-period")

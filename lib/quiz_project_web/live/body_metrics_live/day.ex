@@ -11,6 +11,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Day do
   alias QuizProject.Priorities.Clock
   alias QuizProjectWeb.BodyMetricsLive.Data
   alias QuizProjectWeb.BodyMetricsLive.Period
+  alias QuizProjectWeb.BodyMetricsLive.PeriodPicker
 
   import QuizProjectWeb.BodyMetricsLive.Components, only: [page_header: 1]
   import QuizProjectWeb.BodyMetricsLive.DayComponents
@@ -36,16 +37,17 @@ defmodule QuizProjectWeb.BodyMetricsLive.Day do
     index = Day.index(records)
 
     {:ok,
-     assign(socket,
+     socket
+     |> assign(
        page_title: "Saúde",
        index: index,
        measurements: BodyMetrics.list_measurements(user),
        recorded: Day.recorded_days(index),
        open_sections: MapSet.new(),
        stage: nil,
-       month: nil,
-       picker: nil
-     )}
+       month: nil
+     )
+     |> PeriodPicker.setup()}
   end
 
   @impl true
@@ -78,45 +80,8 @@ defmodule QuizProjectWeb.BodyMetricsLive.Day do
   def handle_event("preset", %{"id" => "1"}, socket),
     do: {:noreply, push_patch(socket, to: day_path(socket.assigns.live_action))}
 
-  def handle_event("preset", %{"id" => "custom"}, socket),
-    do: {:noreply, assign(socket, picker: Period.new_picker(picker_source(socket.assigns)))}
-
   def handle_event("preset", %{"id" => id}, socket) when id in @presets,
     do: {:noreply, push_patch(socket, to: period_path(socket.assigns.live_action, period: id))}
-
-  def handle_event(
-        "picker_month",
-        %{"step" => step},
-        %{assigns: %{picker: %{} = picker}} = socket
-      )
-      when step in ~w(-1 1) do
-    month = Date.shift(picker.month, month: String.to_integer(step))
-    {:noreply, assign(socket, picker: %{picker | month: month})}
-  end
-
-  def handle_event("picker_day", %{"date" => date}, %{assigns: %{picker: %{} = picker}} = socket) do
-    case Date.from_iso8601(date) do
-      {:ok, day} -> {:noreply, assign(socket, picker: Period.pick_day(picker, day))}
-      _ -> {:noreply, socket}
-    end
-  end
-
-  def handle_event(
-        "picker_apply",
-        _params,
-        %{assigns: %{picker: %{from: from} = picker}} = socket
-      )
-      when not is_nil(from),
-      do: {:noreply, patch_range(socket, from, picker.to || from)}
-
-  def handle_event("picker_cancel", _params, socket), do: {:noreply, assign(socket, picker: nil)}
-
-  def handle_event("range", %{"from" => from, "to" => to}, socket) do
-    case {Date.from_iso8601(from), Date.from_iso8601(to)} do
-      {{:ok, from}, {:ok, to}} -> {:noreply, patch_range(socket, from, to)}
-      _ -> {:noreply, socket}
-    end
-  end
 
   def handle_event("toggle_section", %{"id" => id}, socket) when id in @sections do
     open = socket.assigns.open_sections
@@ -174,16 +139,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Day do
 
     range = if assigns.preset == "custom", do: Data.range_label(assigns.from, assigns.to)
     assign(socket, period_measurements: within, range: range)
-  end
-
-  defp picker_source(%{preset: "custom", from: from, to: to}),
-    do: %{preset: "custom", from: from, to: to}
-
-  defp picker_source(%{preset: preset}), do: %{preset: preset, from: nil, to: nil}
-
-  defp patch_range(socket, from, to) do
-    path = period_path(socket.assigns.live_action, Period.range_query(from, to))
-    socket |> assign(picker: nil) |> push_patch(to: path)
   end
 
   defp load_period(socket) do
@@ -264,7 +219,14 @@ defmodule QuizProjectWeb.BodyMetricsLive.Day do
         <div class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
           <.tabs active={@live_action} query={@query} />
           <div class="md:ml-auto">
-            <Period.period preset={@preset} picker={@picker} measured={@recorded} noun="registro" />
+            <Period.period
+              preset={@preset}
+              picker={@picker}
+              favorites={@favorites}
+              query={@query}
+              measured={@recorded}
+              noun="registro"
+            />
           </div>
         </div>
 

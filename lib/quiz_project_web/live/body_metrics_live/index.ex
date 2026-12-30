@@ -10,6 +10,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   alias QuizProject.Priorities.Clock
   alias QuizProjectWeb.BodyMetricsLive.Data
   alias QuizProjectWeb.BodyMetricsLive.Period
+  alias QuizProjectWeb.BodyMetricsLive.PeriodPicker
 
   import QuizProjectWeb.BodyMetricsLive.Components
   import QuizProjectWeb.BodyMetricsLive.DayComponents, only: [day_nav: 1]
@@ -28,7 +29,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
        preset: "30",
        from: nil,
        to: nil,
-       picker: nil,
        day: nil,
        query: [],
        month: nil,
@@ -45,6 +45,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
        history_ids: MapSet.new(),
        marked_id: nil
      )
+     |> PeriodPicker.setup(:body)
      |> stream_configure(:history, dom_id: &"body-metrics-entry-#{&1.id}")
      |> load()}
   end
@@ -83,9 +84,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   def handle_event("preset", %{"id" => "1"}, socket),
     do: {:noreply, patch_period(socket, period: "1")}
 
-  def handle_event("preset", %{"id" => "custom"}, socket),
-    do: {:noreply, assign(socket, picker: new_picker(socket.assigns))}
-
   def handle_event("preset", %{"id" => id}, socket) when id in ~w(7 30 90 all),
     do: {:noreply, patch_period(socket, period: id)}
 
@@ -97,40 +95,6 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
   def handle_event("month", %{"step" => step}, %{assigns: %{month: %Date{} = month}} = socket)
       when step in ~w(-1 1) do
     {:noreply, assign(socket, month: Date.shift(month, month: String.to_integer(step)))}
-  end
-
-  def handle_event(
-        "picker_month",
-        %{"step" => step},
-        %{assigns: %{picker: %{} = picker}} = socket
-      )
-      when step in ~w(-1 1) do
-    month = Date.shift(picker.month, month: String.to_integer(step))
-    {:noreply, assign(socket, picker: %{picker | month: month})}
-  end
-
-  def handle_event("picker_day", %{"date" => date}, %{assigns: %{picker: %{} = picker}} = socket) do
-    case Date.from_iso8601(date) do
-      {:ok, day} -> {:noreply, assign(socket, picker: pick_day(picker, day))}
-      _ -> {:noreply, socket}
-    end
-  end
-
-  def handle_event(
-        "picker_apply",
-        _params,
-        %{assigns: %{picker: %{from: from} = picker}} = socket
-      )
-      when not is_nil(from),
-      do: {:noreply, patch_period(socket, Period.range_query(from, picker.to || from))}
-
-  def handle_event("picker_cancel", _params, socket), do: {:noreply, assign(socket, picker: nil)}
-
-  def handle_event("range", %{"from" => from, "to" => to}, socket) do
-    case {Date.from_iso8601(from), Date.from_iso8601(to)} do
-      {{:ok, from}, {:ok, to}} -> {:noreply, patch_period(socket, Period.range_query(from, to))}
-      _ -> {:noreply, socket}
-    end
   end
 
   def handle_event("average", %{"id" => id}, socket) when id in ~w(1 7),
@@ -222,7 +186,13 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
       start: Data.start_values(if previous, do: [previous], else: visible),
       x_labels: x_labels(visible),
       masses: Data.masses(visible, all, layout, a),
-      cards: Data.cards(compared, all, Series.layout(compared), a.average? and is_nil(previous))
+      cards:
+        Data.cards(
+          compared,
+          all,
+          Series.layout(compared),
+          a.average? and is_nil(previous)
+        )
     )
     |> select()
     |> stream_history()
@@ -297,8 +267,17 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
         true -> nil
       end
 
+    # A data de comparação só aparece quando o intervalo termina hoje.
+    dated? =
+      case assigns do
+        %{preset: "1", day: day} -> day == assigns.today
+        %{preset: "custom", to: to} -> to == assigns.today
+        _ -> true
+      end
+
     assigns =
       assign(assigns,
+        dated?: dated?,
         history_size: @history_size,
         count: length(assigns.visible),
         latest: List.last(assigns.visible),
@@ -327,7 +306,13 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
           <.tabs active={:body} query={@query} />
           <div :if={@measurements != []} class="flex items-start gap-2 md:ml-auto">
             <div class="min-w-0 flex-1">
-              <.period preset={@preset} picker={@picker} measured={@measured} />
+              <.period
+                preset={@preset}
+                picker={@picker}
+                favorites={@favorites}
+                query={@query}
+                measured={@measured}
+              />
             </div>
             <%!-- Com gráfico, o botão fica junto dos controles dele; num dia, tudo já está na tela. --%>
             <.panel_button :if={@row && !@charts? && !@day?} open?={@panel_open?} />
@@ -359,6 +344,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
           selected={@selected}
           slices={@slices}
           since={@since}
+          dated?={@dated?}
           time={Data.time(@row)}
           note={@cards.subcutaneous_fat.note}
         />
@@ -369,8 +355,14 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
             @panel_open? && "lg:grid-cols-[minmax(0,1fr)_20rem]"
           ]}>
             <div class="min-w-0 space-y-4">
-              <.tiles selected={@selected} since={@since} />
-              <.summary_list selected={@selected} since={@since} count={@count} range={@range} />
+              <.tiles selected={@selected} since={@since} dated?={@dated?} />
+              <.summary_list
+                selected={@selected}
+                since={@since}
+                dated?={@dated?}
+                count={@count}
+                range={@range}
+              />
 
               <p
                 :if={@count == 1}
@@ -421,6 +413,7 @@ defmodule QuizProjectWeb.BodyMetricsLive.Index do
               slices={@slices}
               date={@date}
               since={@since}
+              dated?={@dated?}
               range={@range}
             />
           </div>

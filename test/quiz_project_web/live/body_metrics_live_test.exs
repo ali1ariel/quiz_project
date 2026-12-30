@@ -165,6 +165,8 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
     assert has_element?(view, "#body-metrics-calendar-apply[disabled]")
 
     # Datas invertidas são reordenadas.
+    view |> element("#body-metrics-fav-dates") |> render_click()
+
     view
     |> element("#body-metrics-range")
     |> render_submit(%{"from" => "2026-03-31", "to" => "2026-03-01"})
@@ -176,6 +178,7 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
 
     # Data ilegível não muda o intervalo.
     view |> element("#body-metrics-range-desktop") |> render_click()
+    view |> element("#body-metrics-fav-dates") |> render_click()
     view |> element("#body-metrics-range") |> render_submit(%{"from" => "", "to" => "x"})
     assert has_element?(view, "#body-metrics-range-desktop", "1 mar – 31 mar 2026")
 
@@ -187,6 +190,19 @@ defmodule QuizProjectWeb.BodyMetricsLiveTest do
     view |> element("#body-metrics-preset-all") |> render_click()
     refute has_element?(view, "#body-metrics-range-desktop")
     assert has_element?(view, "#body-metrics-masses-chart")
+  end
+
+  test "a data de comparação só aparece se o período termina hoje", %{conn: conn, user: user} do
+    import!(user, @csv)
+    today = Date.to_iso8601(QuizProject.Priorities.Clock.today())
+    open = fn query -> live(conn, ~p"/body-metrics?#{query}") end
+
+    {:ok, past, _html} = open.(period: "custom", from: "2026-01-01", to: "2026-03-31")
+    assert has_element?(past, "#body-metrics-tiles", "kg")
+    refute has_element?(past, "#body-metrics-tiles", "desde")
+
+    {:ok, current, _html} = open.(period: "custom", from: "2026-01-01", to: today)
+    assert has_element?(current, "#body-metrics-tiles", "desde 02/01")
   end
 
   test "o gráfico leva os textos do cabeçalho de cada medição", %{conn: conn, user: user} do
