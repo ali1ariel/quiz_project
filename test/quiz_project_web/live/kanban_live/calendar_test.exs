@@ -156,8 +156,11 @@ defmodule QuizProjectWeb.KanbanLive.CalendarTest do
           logical_date: daqui_a_5_dias
         })
 
+      # O dia pode cair no mês seguinte: o endereço leva o mês, como os links da tela.
+      mes = Calendar.strftime(daqui_a_5_dias, "%Y-%m")
+
       {:ok, view, _html} =
-        live(conn, ~p"/today/calendar?date=#{Date.to_iso8601(daqui_a_5_dias)}")
+        live(conn, ~p"/today/calendar?month=#{mes}&date=#{Date.to_iso8601(daqui_a_5_dias)}")
 
       assert has_element?(view, "span", "Reunião futura")
     end
