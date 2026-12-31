@@ -14,6 +14,16 @@ defmodule QuizProject.BodyMetrics.DayTest do
 
   defp stage(name, from, to), do: %{"stage" => name, "start" => from, "end" => to}
 
+  # Só o tamanho da lista importa para o peso; o conteúdo imita o que o app manda.
+  defp readings(count) do
+    base = instant("2026-02-01T13:00:00Z")
+
+    for i <- 1..count do
+      at = DateTime.add(base, i * 60, :second)
+      %{"start" => DateTime.to_iso8601(at), "bpm" => 70}
+    end
+  end
+
   defp sleep(start, finish, stages, score \\ 80) do
     data = %{"sleep_score" => score, "sessions" => [%{"stages" => stages}]}
     record("sleep", start, finish, data)
@@ -96,9 +106,13 @@ defmodule QuizProject.BodyMetrics.DayTest do
         "bpm" => 80,
         "min" => 70,
         "max" => 90,
-        "series_count" => 3
+        "series" => [
+          %{"start" => "2026-12-29T13:00:00Z", "end" => "2026-12-29T13:01:00Z", "bpm" => 70},
+          %{"start" => "2026-12-29T13:01:00Z", "end" => "2026-12-29T13:02:00Z", "bpm" => 80},
+          %{"start" => "2026-12-29T13:02:00Z", "end" => "2026-12-29T13:03:00Z", "bpm" => 90}
+        ]
       }),
-      record("heart_rate", "2026-12-29T13:30:00Z", nil, %{"bpm" => 60, "series_count" => 0})
+      record("heart_rate", "2026-12-29T13:30:00Z", nil, %{"bpm" => 60})
     ]
 
     assert Day.hourly_heart_rate(records, ~D[2026-12-29]) == %{
@@ -106,6 +120,49 @@ defmodule QuizProject.BodyMetrics.DayTest do
            }
 
     assert Day.hourly_heart_rate(records, ~D[2026-12-28]) == %{}
+  end
+
+  test "o pacote denso pesa mais que o fragmento curto na média do dia" do
+    # Como o relógio realmente grava: pacotes de uma hora com 60 leituras e
+    # fragmentos de poucos minutos convivem no mesmo dia. Sem peso, a média sairia
+    # 88 (a média simples dos dois bpm) em vez de 72.
+    hourly =
+      record("heart_rate", "2026-02-01T13:00:00Z", nil, %{
+        "bpm" => 71,
+        "min" => 50,
+        "max" => 92,
+        "series" => readings(60)
+      })
+
+    fragment =
+      record("heart_rate", "2026-02-01T22:00:00Z", nil, %{
+        "bpm" => 105,
+        "min" => 99,
+        "max" => 114,
+        "series" => readings(2)
+      })
+
+    assert Day.daily_heart_rate([hourly, fragment]) == %{
+             ~D[2026-02-01] => %{min: 50, avg: 72, max: 114}
+           }
+  end
+
+  test "a temperatura da noite pesa cada registro pelas leituras que ele traz" do
+    night = sleep("2026-12-20T03:00:00Z", "2026-12-20T09:00:00Z", [])
+
+    temperatures = [
+      record("skin_temperature", "2026-12-20T03:30:00Z", nil, %{
+        "celsius" => 35.0,
+        "series" => readings(90)
+      }),
+      record("skin_temperature", "2026-12-20T08:30:00Z", nil, %{
+        "celsius" => 36.0,
+        "series" => readings(10)
+      })
+    ]
+
+    # Média simples daria 35.5; pelas leituras, 35.1.
+    assert Day.index([night | temperatures]).temperature == %{~D[2026-12-20] => 35.1}
   end
 
   test "frequência no sono usa só as leituras dentro da noite" do

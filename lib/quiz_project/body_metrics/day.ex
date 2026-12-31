@@ -73,7 +73,7 @@ defmodule QuizProject.BodyMetrics.Day do
 
   # Uma medição avulsa vem sem mínimo e máximo, e pesa como uma leitura só.
   defp range(records) do
-    weights = Enum.map(records, &max(&1.data["series_count"] || 0, 1))
+    weights = Enum.map(records, &reading_count/1)
 
     total =
       records
@@ -86,6 +86,12 @@ defmodule QuizProject.BodyMetrics.Day do
       max: records |> Enum.map(&(&1.data["max"] || &1.data["bpm"])) |> Enum.max() |> round()
     }
   end
+
+  # Quanto o registro pesa numa média: o relógio agrupa as leituras em pacotes de
+  # tamanho variável (de 2 a 60 numa amostra de 2026), e o app manda a lista
+  # inteira em `series` — `series_count` só existe no resumo que o MCP devolve.
+  # Sem isto, um fragmento de 4 minutos pesaria igual a uma hora cheia.
+  defp reading_count(record), do: max(length(record.data["series"] || []), 1)
 
   defp sleep_by_date(records) do
     records
@@ -159,7 +165,7 @@ defmodule QuizProject.BodyMetrics.Day do
         matching = Enum.filter(records, &during?(&1, main)),
         matching != [],
         into: %{} do
-      weights = Enum.map(matching, &max(&1.data["series_count"] || 0, 1))
+      weights = Enum.map(matching, &reading_count/1)
 
       total =
         matching
