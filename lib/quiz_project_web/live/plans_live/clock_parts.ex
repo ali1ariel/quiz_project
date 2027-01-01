@@ -55,13 +55,17 @@ defmodule QuizProjectWeb.PlansLive.ClockParts do
         mounted() {
           this.beeper = window.QuizTimer.beeper()
           this.wakeLock = window.QuizTimer.wakeLock()
+          this.cancelAlert = null
           this.lastPush = 0
           this.handleEvent("play_sound", ({id}) => window.QuizAlarm?.play(id))
           this.syncFromDataset()
           this.interval = setInterval(() => this.tick(), 250)
+          // Voltar para a aba reavalia o alerta: se o fim passou enquanto ela
+          // estava oculta, o agendamento cai em vez de soar tarde.
           this.onVisible = () => {
             if (document.visibilityState === "visible") {
               this.tick()
+              this.armAlert()
               this.wakeLock.sync(this.status === "running")
             }
           }
@@ -79,6 +83,8 @@ defmodule QuizProjectWeb.PlansLive.ClockParts do
           cancelAnimationFrame(this.frame)
           clearInterval(this.interval)
           document.removeEventListener("visibilitychange", this.onVisible)
+          this.cancelAlert?.()
+          window.QuizAlarm?.keepAwake(this.el.id, false)
           this.wakeLock.release()
         },
         syncFromDataset() {
@@ -91,13 +97,25 @@ defmodule QuizProjectWeb.PlansLive.ClockParts do
             this.anchor = anchor
             this.baseElapsed = parseInt(d.elapsedMs, 10)
             this.syncedAt = Date.now()
-            this.notified = false
           }
           this.duration = d.durationMs === "" ? null : parseInt(d.durationMs, 10)
           this.alertSound = d.alertSound
           this.countdownSound = d.countdownSound
           if (this.status !== "running") this.beeper.reset()
           window.QuizAlarm?.preload([this.alertSound, this.countdownSound])
+          this.armAlert()
+        },
+        // O alerta do fim não espera o `tick`: fica agendado no relógio do
+        // AudioContext, que não é throttled em aba oculta. Count-up sem limite
+        // não tem fim para agendar.
+        armAlert() {
+          this.cancelAlert?.()
+          this.cancelAlert = null
+          window.QuizAlarm?.keepAwake(this.el.id, this.status === "running")
+          if (this.status !== "running" || !this.duration) return
+          const remaining = this.duration - (this.baseElapsed + Math.max(0, Date.now() - this.syncedAt))
+          if (remaining <= 0) return
+          this.cancelAlert = window.QuizAlarm?.schedule(this.alertSound, remaining)
         },
         tick() {
           const down = this.mode === "countdown"
@@ -114,7 +132,7 @@ defmodule QuizProjectWeb.PlansLive.ClockParts do
           if (this.status !== "running" || remaining === null) return
 
           if (down) this.beeper.tick(remaining, this.countdownSound)
-          if (remaining === 0) this.ended(this.baseElapsed + (Date.now() - this.syncedAt) - this.duration)
+          if (remaining === 0) this.ended()
         },
         // Anel e barra andam a cada quadro (60 fps); o `tick` (250 ms) cuida do
         // texto, do bip e do fim, e segue rodando em aba oculta.
@@ -136,11 +154,9 @@ defmodule QuizProjectWeb.PlansLive.ClockParts do
           this.each("ring", (el) => el.setAttribute("stroke-dasharray", `${fraction * 100} 100`))
           this.each("step-bar", (el) => (el.style.width = `${fraction * 100}%`))
         },
-        ended(overshoot) {
-          if (!this.notified) {
-            this.notified = true
-            window.QuizTimer.alertAtEnd(overshoot, this.alertSound)
-          }
+        // O som já saiu (ou foi cancelado) por `armAlert`; aqui só falta avisar
+        // o servidor.
+        ended() {
           // O relógio do servidor pode estar uns ms atrás: repete até virar finalizado.
           const now = Date.now()
           if (now - this.lastPush > 600) {

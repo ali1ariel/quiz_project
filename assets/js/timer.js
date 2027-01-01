@@ -1,7 +1,8 @@
 // Peças de tempo comuns às telas de execução (plano e cronômetro simples): formato
 // do relógio, bip dos 3 últimos segundos e tela sempre acesa. A âncora de tempo
-// (`snapshot-at` + `elapsed-ms` do servidor) e o alerta de fim ficam em cada hook,
-// que sabe qual é o seu "fim" (a etapa, no plano; o countdown, no cronômetro).
+// (`snapshot-at` + `elapsed-ms` do servidor) fica em cada hook, que sabe qual é o
+// seu "fim" (a etapa, no plano; o countdown, no cronômetro) e agenda o alerta
+// desse fim com `QuizAlarm.schedule` (ver `assets/js/alarm.js`).
 
 const pad = (n) => String(n).padStart(2, "0")
 
@@ -36,11 +37,6 @@ function beeper() {
   }
 }
 
-// Aba que volta de longe do fim (>2s) não toca um alerta atrasado.
-function alertAtEnd(overshootMs, soundId) {
-  if (overshootMs <= 2000) window.QuizAlarm?.play(soundId)
-}
-
 // Mantém a tela acesa enquanto `want` for verdadeiro (quando o navegador permite).
 function wakeLock() {
   let lock = null
@@ -63,4 +59,4 @@ function wakeLock() {
   }
 }
 
-export const timer = {clock, short, beeper, alertAtEnd, wakeLock}
+export const timer = {clock, short, beeper, wakeLock}

@@ -313,9 +313,9 @@ defmodule QuizProjectWeb.PlansLive.Run do
 
         export default {
           mounted() {
-            this.notified = null
             this.beeper = window.QuizTimer.beeper()
             this.wakeLock = window.QuizTimer.wakeLock()
+            this.cancelAlert = null
             this.lastPush = 0
             // Mudo compartilhado com o atalho da barra (mesmo `localStorage`).
             this.handleEvent("plan_sound", ({on}) =>
@@ -324,9 +324,12 @@ defmodule QuizProjectWeb.PlansLive.Run do
             this.pushEvent("sound_pref", {on: localStorage.getItem("quiz:plan-sound") !== "off"})
             this.syncFromDataset()
             this.interval = setInterval(() => this.tick(), 250)
+            // Voltar para a aba reavalia o alerta: se o fim da etapa passou
+            // enquanto ela estava oculta, o agendamento cai em vez de soar tarde.
             this.onVisible = () => {
               if (document.visibilityState === "visible") {
                 this.tick()
+                this.armAlert()
                 this.requestWake()
               }
             }
@@ -347,6 +350,8 @@ defmodule QuizProjectWeb.PlansLive.Run do
             cancelAnimationFrame(this.frame)
             clearInterval(this.interval)
             document.removeEventListener("visibilitychange", this.onVisible)
+            this.cancelAlert?.()
+            window.QuizAlarm?.keepAwake(this.el.id, false)
             this.releaseWake()
           },
           syncFromDataset() {
@@ -373,6 +378,20 @@ defmodule QuizProjectWeb.PlansLive.Run do
             this.countdownSound = d.countdownSound
             if (this.status !== "running") this.beeper.reset()
             window.QuizAlarm?.preload([this.alertSound, this.countdownSound])
+            this.armAlert()
+          },
+          // O alerta do fim da etapa não espera o `tick` descobrir que chegou a
+          // hora: fica agendado no relógio do AudioContext, que não é throttled
+          // em aba oculta. Reagendar é idempotente — o alvo vem sempre do mesmo
+          // decorrido ancorado no servidor.
+          armAlert() {
+            this.cancelAlert?.()
+            this.cancelAlert = null
+            window.QuizAlarm?.keepAwake(this.el.id, this.status === "running")
+            if (this.status !== "running" || !this.sound) return
+            const remaining = this.stepEnd - this.elapsed()
+            if (remaining <= 0) return
+            this.cancelAlert = window.QuizAlarm?.schedule(this.alertSound, remaining)
           },
           tick() {
             const elapsed = this.elapsed()
@@ -389,7 +408,7 @@ defmodule QuizProjectWeb.PlansLive.Run do
             if (this.status !== "running") return
 
             this.beep(remaining)
-            if (elapsed >= this.stepEnd) this.stepEnded(this.baseElapsed + (Date.now() - this.syncedAt) - this.stepEnd)
+            if (elapsed >= this.stepEnd) this.stepEnded()
           },
           // Anel e barras andam a cada quadro (60 fps) em vez de a cada 250 ms do
           // `tick`, que segue cuidando de textos, bips e fim de etapa (o `tick`
@@ -424,11 +443,9 @@ defmodule QuizProjectWeb.PlansLive.Run do
           beep(remaining) {
             this.beeper.tick(remaining, this.countdownSound, this.sound)
           },
-          stepEnded(overshoot) {
-            if (this.notified !== this.stepIndex) {
-              this.notified = this.stepIndex
-              if (this.sound) window.QuizTimer.alertAtEnd(overshoot, this.alertSound)
-            }
+          // O som já saiu (ou foi cancelado) por `armAlert`; aqui só falta avisar
+          // o servidor de que a etapa virou.
+          stepEnded() {
             // O relógio do servidor pode estar uns ms atrás: repete até a etapa virar.
             const now = Date.now()
             if (now - this.lastPush > 600) {
