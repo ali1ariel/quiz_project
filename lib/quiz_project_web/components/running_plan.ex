@@ -304,7 +304,7 @@ defmodule QuizProjectWeb.RunningPlan do
         export default {
           mounted() {
             this.beeper = window.QuizTimer.beeper()
-            this.notified = null
+            this.cancelAlert = null
             this.lastPush = 0
             this.sync()
             this.applyMute()
@@ -313,16 +313,28 @@ defmodule QuizProjectWeb.RunningPlan do
               event.preventDefault()
               localStorage.setItem(KEY, this.muted() ? "on" : "off")
               this.applyMute()
+              this.armAlert()
               this.tick()
             }
             this.onStorage = (event) => {
-              if (event.key === KEY) this.applyMute()
+              if (event.key !== KEY) return
+              this.applyMute()
+              this.armAlert()
             }
             this.onGesture = () => this.tick()
+            // Voltar para a aba reavalia o alerta: se o fim da etapa passou
+            // enquanto ela estava oculta, o agendamento cai em vez de soar tarde.
+            this.onVisible = () => {
+              if (document.visibilityState === "visible") {
+                this.tick()
+                this.armAlert()
+              }
+            }
             this.el.addEventListener("click", this.onClick)
             window.addEventListener("storage", this.onStorage)
             window.addEventListener("pointerdown", this.onGesture, {passive: true})
             window.addEventListener("keydown", this.onGesture, {passive: true})
+            document.addEventListener("visibilitychange", this.onVisible)
             this.interval = setInterval(() => this.tick(), 250)
             this.tick()
           },
@@ -337,6 +349,9 @@ defmodule QuizProjectWeb.RunningPlan do
             window.removeEventListener("storage", this.onStorage)
             window.removeEventListener("pointerdown", this.onGesture)
             window.removeEventListener("keydown", this.onGesture)
+            document.removeEventListener("visibilitychange", this.onVisible)
+            this.cancelAlert?.()
+            window.QuizAlarm?.keepAwake(this.el.id, false)
           },
           muted() {
             return localStorage.getItem(KEY) === "off"
@@ -362,6 +377,20 @@ defmodule QuizProjectWeb.RunningPlan do
             if (!this.running) this.beeper.reset()
             const sounds = this.alerts.map((a) => a[1])
             window.QuizAlarm?.preload([...sounds, this.countdownSound])
+            this.armAlert()
+          },
+          // O alerta do fim da etapa não espera o `tick`: fica agendado no
+          // relógio do AudioContext, que não é throttled em aba oculta.
+          armAlert() {
+            this.cancelAlert?.()
+            this.cancelAlert = null
+            window.QuizAlarm?.keepAwake(this.el.id, this.running)
+            if (!this.running || this.muted()) return
+            const elapsed = Math.min(this.base + Math.max(0, Date.now() - this.syncedAt), this.total)
+            const remaining = this.stepEnd - elapsed
+            if (remaining <= 0) return
+            const alert = this.alerts[this.stepIndex] || []
+            this.cancelAlert = window.QuizAlarm?.schedule(alert[1], remaining)
           },
           tick() {
             let elapsed = this.base
@@ -384,7 +413,7 @@ defmodule QuizProjectWeb.RunningPlan do
 
             const alert = this.alerts[this.stepIndex] || []
             if (!this.muted() && alert[2]) this.beeper.tick(remaining, this.countdownSound)
-            if (elapsed >= this.stepEnd) this.stepEnded(alert, this.base + (Date.now() - this.syncedAt) - this.stepEnd)
+            if (elapsed >= this.stepEnd) this.stepEnded()
           },
           paint(elapsed) {
             const line = this.el.querySelector("[data-role='plan-line']")
@@ -392,11 +421,9 @@ defmodule QuizProjectWeb.RunningPlan do
             const head = this.el.querySelector("[data-role='playhead']")
             if (head && this.total > 0) head.style.left = `${(elapsed / this.total) * 100}%`
           },
-          stepEnded(alert, overshoot) {
-            if (this.notified !== this.stepIndex) {
-              this.notified = this.stepIndex
-              if (!this.muted()) window.QuizTimer.alertAtEnd(overshoot, alert[1])
-            }
+          // O som já saiu (ou foi cancelado) por `armAlert`; aqui só falta avisar
+          // o servidor de que a etapa virou.
+          stepEnded() {
             // O relógio do servidor pode estar uns ms atrás: repete até a etapa virar.
             const now = Date.now()
             if (now - this.lastPush > 600) {
